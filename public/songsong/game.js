@@ -28,54 +28,70 @@
   $('off').oninput = function () { cfg.off = +this.value; $('offv').textContent = cfg.off + ' ms'; save(); };
 
   // ---------- audio ----------
-  var ctx = null, master = null, echo = null, noiseBuf = null, songGain = null, songSrc = null, crushGain = null, crushSrc = null;
+  var ctx = null, master = null, echo = null, verbSend = null, noiseBuf = null, songGain = null, songSrc = null, crushGain = null, crushSrc = null;
   function initAudio() {
     if (TEST || ctx) return;
     try {
       ctx = new (window.AudioContext || window.webkitAudioContext)();
       master = ctx.createGain(); master.gain.value = 0.9;
       var comp = ctx.createDynamicsCompressor(); master.connect(comp); comp.connect(ctx.destination);
-      echo = ctx.createDelay(1); echo.delayTime.value = 0.21; var fb = ctx.createGain(), wet = ctx.createGain(); fb.gain.value = 0.28; wet.gain.value = 0.22; echo.connect(fb); fb.connect(echo); echo.connect(wet); wet.connect(master);
+      verbSend = ctx.createConvolver(); var ir = ctx.createBuffer(2, Math.floor(ctx.sampleRate * 1.1), ctx.sampleRate); for (var chn = 0; chn < 2; chn++) { var id = ir.getChannelData(chn); for (var q = 0; q < id.length; q++) id[q] = (Math.random() * 2 - 1) * Math.pow(1 - q / id.length, 2.6); } verbSend.buffer = ir; var vg = ctx.createGain(); vg.gain.value = 0.2; verbSend.connect(vg); vg.connect(master);
+      echo = ctx.createDelay(1); echo.delayTime.value = 0.2; var fb = ctx.createGain(), wet = ctx.createGain(); fb.gain.value = 0.22; wet.gain.value = 0.14; echo.connect(fb); fb.connect(echo); echo.connect(wet); wet.connect(master);
       noiseBuf = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
       var d = noiseBuf.getChannelData(0); for (var i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
     } catch (e) { ctx = null; }
   }
-  // Baritone sax voice: soft, warm and legato (saw + triangle + sub, gentle filter, delayed vibrato, a little echo).
-  function playSax(midi, dur, when) {
-    if (!ctx) return;
-    var t = Math.max(when || 0, ctx.currentTime), f = 440 * Math.pow(2, (midi - 69) / 12);
-    var out = ctx.createGain(), lp = ctx.createBiquadFilter(), f1 = ctx.createBiquadFilter(), f2 = ctx.createBiquadFilter();
-    var top = Math.min(1700, f * 4.5 + 300);
-    lp.type = 'lowpass'; lp.Q.value = 0.6; lp.frequency.setValueAtTime(f * 2.2 + 200, t); lp.frequency.linearRampToValueAtTime(top, t + 0.16); lp.frequency.linearRampToValueAtTime(top * 0.8, t + dur);
-    f1.type = 'peaking'; f1.frequency.value = 500; f1.Q.value = 0.9; f1.gain.value = 4;
-    f2.type = 'peaking'; f2.frequency.value = 1100; f2.Q.value = 0.9; f2.gain.value = 3;
-    var rel = 0.2;
-    out.gain.setValueAtTime(0.0001, t); out.gain.linearRampToValueAtTime(0.5, t + 0.06);
-    out.gain.setValueAtTime(0.46, t + Math.max(0.08, dur - 0.05)); out.gain.linearRampToValueAtTime(0.0001, t + dur + rel);
-    var lfo = ctx.createOscillator(), lfoG = ctx.createGain(); lfo.frequency.value = 4.8; lfoG.gain.setValueAtTime(0, t); lfoG.gain.setValueAtTime(0, t + 0.3); lfoG.gain.linearRampToValueAtTime(9, t + 0.8); lfo.connect(lfoG);
-    [['sawtooth', 1, 0, 0.28], ['sawtooth', 1, 4, 0.18], ['triangle', 1, 0, 0.5], ['sine', 0.5, 0, 0.34]].forEach(function (p) {
-      var o = ctx.createOscillator(), og = ctx.createGain(); o.type = p[0]; o.frequency.value = f * p[1]; o.detune.value = p[2]; og.gain.value = p[3];
-      lfoG.connect(o.detune); o.connect(og); og.connect(lp); o.start(t); o.stop(t + dur + rel + 0.05);
+  // Baritone sax voice. A reed-like harmonic stack opened by a "blat" of breath at each tap (filter sweeps open
+  // then settles), a short pitch scoop, a chiff of air, body resonances and a small room. Every tap is its own breath.
+  function reedWave(C) {
+    if (C.__reed) return C.__reed;
+    var N = 40, re = new Float32Array(N + 1), im = new Float32Array(N + 1);
+    for (var n = 1; n <= N; n++) im[n] = Math.pow(n, -1.05) * (n === 2 ? 1.25 : n === 3 ? 1.1 : n === 5 ? 1.2 : n === 4 ? 0.8 : 1);
+    return (C.__reed = C.createPeriodicWave(re, im));
+  }
+  function playSax(midi, dur, when, C, bus) {
+    C = C || ctx; if (!C) return null;
+    bus = bus || { out: master, echo: echo, verb: verbSend, noise: noiseBuf };
+    var t = Math.max(when || 0, C.currentTime), f = 440 * Math.pow(2, (midi - 69) / 12), rel = 0.12, end = t + dur;
+    var out = C.createGain(), lp = C.createBiquadFilter(), body = C.createBiquadFilter(), bell = C.createBiquadFilter(), tame = C.createBiquadFilter();
+    var open = Math.min(5200, f * 9 + 400), settle = Math.min(3000, f * 5.5 + 300);
+    lp.type = 'lowpass'; lp.Q.value = 1.1; lp.frequency.setValueAtTime(f * 2.5 + 150, t); lp.frequency.linearRampToValueAtTime(open, t + 0.035); lp.frequency.exponentialRampToValueAtTime(settle, t + 0.28);
+    body.type = 'peaking'; body.frequency.value = 760; body.Q.value = 2.2; body.gain.value = 7;
+    bell.type = 'peaking'; bell.frequency.value = 1750; bell.Q.value = 2; bell.gain.value = 4;
+    tame.type = 'highshelf'; tame.frequency.value = 4200; tame.gain.value = -7;
+    out.gain.setValueAtTime(0.0001, t); out.gain.linearRampToValueAtTime(0.38, t + 0.022); out.gain.exponentialRampToValueAtTime(0.27, t + 0.24);
+    out.gain.setValueAtTime(0.26, Math.max(t + 0.25, end - 0.02)); out.gain.linearRampToValueAtTime(0.0001, end + rel);
+    var lfo = C.createOscillator(), lfoG = C.createGain(); lfo.frequency.value = 5; lfoG.gain.setValueAtTime(0, t);
+    if (dur > 0.7) { lfoG.gain.setValueAtTime(0, t + 0.35); lfoG.gain.linearRampToValueAtTime(11, t + 0.9); }
+    lfo.connect(lfoG);
+    [[0, 0.6], [7, 0.4]].forEach(function (p) {
+      var o = C.createOscillator(), og = C.createGain(); o.setPeriodicWave(reedWave(C)); o.detune.value = p[0]; og.gain.value = p[1];
+      o.frequency.setValueAtTime(f * 0.972, t); o.frequency.setTargetAtTime(f, t, 0.025);
+      lfoG.connect(o.detune); o.connect(og); og.connect(lp); o.start(t); o.stop(end + rel + 0.05);
     });
-    lfo.start(t); lfo.stop(t + dur + rel + 0.05);
-    lp.connect(f1); f1.connect(f2); f2.connect(out); out.connect(master); if (echo) out.connect(echo);
-    var voice = { stop: function () { try { var n = ctx.currentTime; if (out.gain.cancelAndHoldAtTime) out.gain.cancelAndHoldAtTime(n); else out.gain.cancelScheduledValues(n); out.gain.setTargetAtTime(0.0001, n, 0.03); } catch (e) {} } };
-    var ns = ctx.createBufferSource(), nb = ctx.createBiquadFilter(), ng = ctx.createGain(); ns.buffer = noiseBuf; ns.loop = true; nb.type = 'bandpass'; nb.frequency.value = 1800; nb.Q.value = 0.7;
-    ng.gain.setValueAtTime(0.0001, t); ng.gain.linearRampToValueAtTime(0.035, t + 0.04); ng.gain.linearRampToValueAtTime(0.008, t + 0.3); ng.gain.linearRampToValueAtTime(0.0001, t + dur + rel);
-    ns.connect(nb); nb.connect(ng); ng.connect(master); ns.start(t); ns.stop(t + dur + rel + 0.05);
-    return voice;
+    lfo.start(t); lfo.stop(end + rel + 0.05);
+    lp.connect(body); body.connect(bell); bell.connect(tame); tame.connect(out); out.connect(bus.out);
+    if (bus.echo) { var es = C.createGain(); es.gain.value = 0.5; out.connect(es); es.connect(bus.echo); }
+    if (bus.verb) { var vs = C.createGain(); vs.gain.value = 0.8; out.connect(vs); vs.connect(bus.verb); }
+    // breath: a chiff at the start of every tap, then a little air under the note
+    var ns = C.createBufferSource(), nb = C.createBiquadFilter(), ng = C.createGain(); ns.buffer = bus.noise; ns.loop = true; nb.type = 'bandpass'; nb.frequency.value = 2300; nb.Q.value = 0.8;
+    ng.gain.setValueAtTime(0.0001, t); ng.gain.linearRampToValueAtTime(0.14, t + 0.012); ng.gain.exponentialRampToValueAtTime(0.035, t + 0.14); ng.gain.linearRampToValueAtTime(0.028, t + 0.4); ng.gain.setValueAtTime(0.028, Math.max(t + 0.41, end - 0.02)); ng.gain.linearRampToValueAtTime(0.0001, end + rel);
+    ns.connect(nb); nb.connect(ng); ng.connect(bus.out); ns.start(t); ns.stop(end + rel + 0.05);
+    return { stop: function () { try { var n = C.currentTime; if (out.gain.cancelAndHoldAtTime) out.gain.cancelAndHoldAtTime(n); else out.gain.cancelScheduledValues(n); out.gain.setTargetAtTime(0.0001, n, 0.03); ng.gain.cancelScheduledValues(n); ng.gain.setTargetAtTime(0.0001, n, 0.03); } catch (e) {} } };
+  }
+  // A tap with no note still breathes: a soft puff of air.
+  function breathPuff() {
+    if (!ctx) return; var t = ctx.currentTime, ns = ctx.createBufferSource(), nb = ctx.createBiquadFilter(), ng = ctx.createGain();
+    ns.buffer = noiseBuf; nb.type = 'bandpass'; nb.frequency.value = 1500; nb.Q.value = 0.7;
+    ng.gain.setValueAtTime(0.0001, t); ng.gain.linearRampToValueAtTime(0.09, t + 0.015); ng.gain.exponentialRampToValueAtTime(0.0001, t + 0.12);
+    ns.connect(nb); nb.connect(ng); ng.connect(master); ns.start(t); ns.stop(t + 0.15);
   }
   function woodtick(t, strong) {
     if (!ctx) return; var o = ctx.createOscillator(), gg = ctx.createGain();
     o.type = 'sine'; o.frequency.value = strong ? 1500 : 1100; gg.gain.setValueAtTime(0.0001, t); gg.gain.exponentialRampToValueAtTime(strong ? 0.12 : 0.07, t + 0.003); gg.gain.exponentialRampToValueAtTime(0.0001, t + 0.05);
     o.connect(gg); gg.connect(master); o.start(t); o.stop(t + 0.07);
   }
-  function clack(ok) {
-    if (!ctx) return; var t = ctx.currentTime, o = ctx.createOscillator(), gg = ctx.createGain();
-    o.type = 'square'; o.frequency.value = ok ? 900 : 120; gg.gain.setValueAtTime(0.0001, t); gg.gain.exponentialRampToValueAtTime(ok ? 0.05 : 0.12, t + 0.004); gg.gain.exponentialRampToValueAtTime(0.0001, t + 0.07);
-    o.connect(gg); gg.connect(master); o.start(t); o.stop(t + 0.09);
-  }
-
+  function clack() { breathPuff(); }
   // 8-bit treatment: sample-and-hold at ~8 kHz and 6-bit steps, so the song stays recognisable.
   function crush(buf) {
     var sr = buf.sampleRate, RATE = 16000, n = Math.floor(buf.length * RATE / sr), out = ctx.createBuffer(1, n, RATE), o = out.getChannelData(0), ch = buf.numberOfChannels, lv = 32, data = [], c, j;
@@ -202,12 +218,12 @@
     var t = (ts == null ? now() : ts) - t0 - LEAD - cfg.off / 1000;
     padFlash[lane] = 1;
     var n = S.tryHit(notes, lane, t, cfg.mode);
-    if (!n) { clack(false); return; }
+    if (!n) { breathPuff(); return; }
     var j = S.judge(n.t - t, cfg.mode), before = S.multiplier(sc);
     S.applyJudge(sc, j);
     say(j === 'perfect' ? 'PERFECT' : 'GOOD', lane, j === 'perfect' ? '#7be07b' : '#ffe36a');
     if (S.multiplier(sc) > before) say('x' + S.multiplier(sc) + '!', 1, '#ffffff');
-    var start = t0 + LEAD + cfg.off / 1000 + n.t, len = n.hold ? n.len : n.dur;
+    var start = t0 + LEAD + cfg.off / 1000 + n.t, len = n.hold ? n.len : Math.min(n.dur, 0.55);
     n.voice = playSax(n.midi, len, start);
     n.state = n.hold ? 'holding' : 'hit'; n.tickAt = n.t + 0.25;
     playingUntil = Math.max(now(), start) + len; curMidi = n.midi; bearJump = 1;
@@ -364,6 +380,7 @@
     demo: function () { $('demo').click(); },
     setMode: function (m) { cfg.mode = m; },
     setSpeed: function (v) { cfg.speed = v; },
+    renderSax: function (midi, dur) { var sr = 44100, oc = new OfflineAudioContext(1, Math.floor(sr * (dur + 0.6)), sr), nb = oc.createBuffer(1, sr, sr), d = nb.getChannelData(0); for (var i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; var g = oc.createGain(); g.gain.value = 0.9; g.connect(oc.destination); playSax(midi, dur, 0.05, oc, { out: g, noise: nb }); return oc.startRendering().then(function (b) { var x = b.getChannelData(0), pk = 0, e = 0, n = 0, i2; for (i2 = 0; i2 < x.length; i2++) { var a = Math.abs(x[i2]); if (a > pk) pk = a; e += x[i2] * x[i2]; } var zc = 0; for (i2 = Math.floor(sr * 0.3); i2 < Math.floor(sr * 0.5); i2++) if ((x[i2] < 0) !== (x[i2 - 1] < 0)) zc++; return { peak: pk, rms: Math.sqrt(e / x.length), nan: !isFinite(e), freqEst: zc / 2 / 0.2, attackPeak: Math.max.apply(null, Array.prototype.slice.call(x, Math.floor(sr * 0.05), Math.floor(sr * 0.11)).map(Math.abs)) }; }); },
     builtin: function () { return loadBuiltin(); },
     start: function () { play(); },
     advance: function (dt) { var n = Math.max(1, Math.round(dt * 60)); for (var i = 0; i < n; i++) { T += dt / n; tick(dt / n); } },
