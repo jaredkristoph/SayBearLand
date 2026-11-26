@@ -10,9 +10,13 @@
   addEventListener('resize', fit); fit();
 
   // ---------- settings ----------
-  var cfg = { mode: 'easy', vol: 0.3, off: 0, bit: 0.7 };
-  try { var sv = JSON.parse(localStorage.getItem('songsong') || '{}'); if (sv.mode) cfg.mode = sv.mode; if (typeof sv.vol === 'number') cfg.vol = sv.vol; if (typeof sv.off === 'number') cfg.off = sv.off; if (typeof sv.bit === 'number') cfg.bit = sv.bit; } catch (e) {}
+  var cfg = { mode: 'easy', vol: 0.3, off: 0, bit: 0.7, speed: 1.5 };
+  try { var sv = JSON.parse(localStorage.getItem('songsong') || '{}'); if (sv.mode) cfg.mode = sv.mode; if (typeof sv.vol === 'number') cfg.vol = sv.vol; if (typeof sv.off === 'number') cfg.off = sv.off; if (typeof sv.bit === 'number') cfg.bit = sv.bit; if (typeof sv.speed === 'number') cfg.speed = sv.speed; } catch (e) {}
   function save() { try { localStorage.setItem('songsong', JSON.stringify(cfg)); } catch (e) {} }
+  [].forEach.call(document.querySelectorAll('#speed button'), function (b) {
+    b.classList.toggle('on', +b.dataset.s === cfg.speed);
+    b.onclick = function () { cfg.speed = +b.dataset.s; [].forEach.call(document.querySelectorAll('#speed button'), function (x) { x.classList.toggle('on', x === b); }); save(); if (song && song.chart) showReady(); };
+  });
   $('vol').value = cfg.vol * 100; $('bit').value = cfg.bit * 100; $('off').value = cfg.off; $('offv').textContent = cfg.off + ' ms';
   [].forEach.call(document.querySelectorAll('#mode button'), function (b) {
     b.classList.toggle('on', b.dataset.m === cfg.mode);
@@ -74,11 +78,12 @@
 
   // 8-bit treatment: sample-and-hold at ~8 kHz and 6-bit steps, so the song stays recognisable.
   function crush(buf) {
-    var n = buf.length, sr = buf.sampleRate, out = ctx.createBuffer(1, n, sr), o = out.getChannelData(0), ch = buf.numberOfChannels, step = Math.max(1, Math.round(sr / 8000)), lv = 32, hold = 0, data = [], c, i;
+    var sr = buf.sampleRate, RATE = 16000, n = Math.floor(buf.length * RATE / sr), out = ctx.createBuffer(1, n, RATE), o = out.getChannelData(0), ch = buf.numberOfChannels, lv = 32, data = [], c, j;
     for (c = 0; c < ch; c++) data.push(buf.getChannelData(c));
-    for (i = 0; i < n; i++) {
-      if (i % step === 0) { var v = 0; for (c = 0; c < ch; c++) v += data[c][i]; hold = Math.max(-1, Math.min(1, Math.round(v / ch * lv) / lv * 1.15)); }
-      o[i] = hold * 0.85;
+    var hold = 0;
+    for (j = 0; j < n; j++) {
+      if (j % 2 === 0) { var idx = Math.floor(j * sr / RATE), v = 0; for (c = 0; c < ch; c++) v += data[c][idx]; hold = Math.max(-1, Math.min(1, Math.round(v / ch * lv) / lv * 1.15)); }
+      o[j] = hold * 0.85;
     }
     return out;
   }
@@ -116,20 +121,31 @@
     for (var c = 0; c < ch; c++) { var d = buf.getChannelData(c); for (var i = 0; i < n; i++) out[i] += d[i] / ch; }
     return out;
   }
+  function loadBuffer(buf, name) {
+    setStatus('Finding the beat and melody…');
+    setTimeout(function () {
+      try {
+        var dm = S.downmix(mono(buf), buf.sampleRate, 11025);
+        song = { name: name, buffer: buf, crushed: ctx ? crush(buf) : null, raw: { samples: dm.data, sr: dm.sr } };
+        rebuild(); setStatus('');
+      } catch (e) { setStatus('Could not analyse that song.'); }
+    }, 40);
+  }
+  function decodeBytes(ab) {
+    var c = ctx || new (window.OfflineAudioContext || window.webkitOfflineAudioContext)(1, 44100, 44100);
+    return new Promise(function (res, rej) { var p = c.decodeAudioData(ab, res, rej); if (p && p.then) p.then(res, rej); });
+  }
   function loadFile(file) {
     if (!file) return;
     initAudio(); setStatus('Listening to "' + file.name + '"…');
-    decodeFile(file).then(function (buf) {
-      setStatus('Finding the beat and melody…');
-      setTimeout(function () {
-        try {
-          var samples = mono(buf);
-          song = { name: file.name.replace(/\.[^.]+$/, ''), buffer: buf, crushed: ctx ? crush(buf) : null, raw: { samples: samples, sr: buf.sampleRate } };
-          rebuild(); setStatus('');
-        } catch (e) { setStatus('Could not analyse that file.'); }
-      }, 40);
-    }, function () { setStatus('Could not read that file. Try an mp3 or wav.'); });
+    file.arrayBuffer().then(decodeBytes).then(function (buf) { loadBuffer(buf, file.name.replace(/\.[^.]+$/, '')); }, function () { setStatus('Could not read that file. Try an mp3 or wav.'); });
   }
+  function loadBuiltin() {
+    initAudio(); setStatus('Loading "Earrings"…');
+    return fetch('earrings.mp3').then(function (r) { if (!r.ok) throw new Error('missing'); return r.arrayBuffer(); }).then(decodeBytes)
+      .then(function (buf) { loadBuffer(buf, 'Earrings (baritone sax lesson)'); }, function () { setStatus('Could not load the song. Use the upload box instead.'); });
+  }
+  $('earr').onclick = loadBuiltin;
   function rebuild() {
     song.chart = S.buildChart(song.raw.samples, song.raw.sr, { mode: cfg.mode });
     if (song.chart.notes.length < 4) { setStatus('Not enough clear beats in that song. Try another.'); return; }
@@ -137,12 +153,11 @@
   }
   function showReady() {
     $('songname').textContent = song.name;
-    $('songinfo').textContent = song.chart.notes.length + ' notes · about ' + song.chart.bpm + ' BPM · ' + (cfg.mode === 'easy' ? 'Easy' : 'Normal') + ' · ' + Math.round(song.chart.duration / 60 * 10) / 10 + ' min';
+    $('songinfo').textContent = song.chart.notes.length + ' notes · about ' + Math.round(song.chart.bpm * cfg.speed) + ' BPM (' + cfg.speed + 'x speed) · ' + (cfg.mode === 'easy' ? 'Easy' : 'Normal') + ' · ' + Math.round(song.chart.duration / cfg.speed / 60 * 10) / 10 + ' min';
     show('ready');
   }
   $('file').onchange = function () { loadFile(this.files[0]); };
-  $('drop').onclick = function () { $('file').click(); };
-  ['dragover', 'dragenter'].forEach(function (ev) { $('drop').addEventListener(ev, function (e) { e.preventDefault(); $('drop').classList.add('over'); }); });
+    ['dragover', 'dragenter'].forEach(function (ev) { $('drop').addEventListener(ev, function (e) { e.preventDefault(); $('drop').classList.add('over'); }); });
   ['dragleave', 'drop'].forEach(function (ev) { $('drop').addEventListener(ev, function (e) { e.preventDefault(); $('drop').classList.remove('over'); }); });
   $('drop').addEventListener('drop', function (e) { loadFile(e.dataTransfer.files[0]); });
   $('demo').onclick = function () { initAudio(); var ch = S.chartFromMelody(S.DEMO.melody, S.DEMO.bpm); song = { name: 'Ode to Joy (8-bit demo)', raw: null, isDemo: true, buffer: ctx ? demoBuffer(ch) : null, chart: ch }; showReady(); };
@@ -151,20 +166,21 @@
 
   // ---------- play ----------
   var mode = 'title', notes = [], sc = S.newScore(), t0 = 0, popups = [], puffs = [], padFlash = [0, 0, 0], endAt = 0;
-  var down = [false, false, false], playingUntil = 0, curMidi = 60, bearJump = 0, bearSad = 0, hstats = { done: 0, broke: 0 };
+  var cur = { bpm: 100, duration: 10, beat0: 0 }, down = [false, false, false], playingUntil = 0, curMidi = 60, bearJump = 0, bearSad = 0, hstats = { done: 0, broke: 0 };
   function now() { return TEST ? T : ctx ? ctx.currentTime : performance.now() / 1000; }
   function gtime() { return now() - t0 - LEAD - cfg.off / 1000; }
   function stopSong() { try { if (songSrc) songSrc.stop(); } catch (e) {} try { if (crushSrc) crushSrc.stop(); } catch (e) {} songSrc = null; crushSrc = null; }
   function play() {
     initAudio(); if (ctx && ctx.state !== 'running') ctx.resume();
     stopSong();
-    notes = song.chart.notes.map(function (n) { return { t: n.t, lane: n.lane, midi: n.midi, dur: n.dur, hold: !!n.hold, len: n.len || 0, state: null, voice: null, tickAt: 0 }; });
+    var sp = cfg.speed; cur = { bpm: song.chart.bpm * sp, duration: song.chart.duration / sp, beat0: (song.chart.beat0 || 0) / sp };
+    notes = song.chart.notes.map(function (n) { return { t: n.t / sp, lane: n.lane, midi: n.midi, dur: Math.max(0.2, n.dur / sp), hold: !!n.hold, len: (n.len || 0) / sp, state: null, voice: null, tickAt: 0 }; });
     sc = S.newScore(); popups = []; puffs = []; padFlash = [0, 0, 0]; down = [false, false, false]; playingUntil = 0; bearJump = 0; bearSad = 0; hstats = { done: 0, broke: 0 };
-    t0 = now() + 0.05; endAt = song.chart.duration + 1;
+    t0 = now() + 0.05; endAt = cur.duration + 1;
     if (ctx && song.buffer) {
       var when = t0 + LEAD;
-      songSrc = ctx.createBufferSource(); songSrc.buffer = song.buffer; songGain = ctx.createGain(); songSrc.connect(songGain); songGain.connect(master);
-      if (song.crushed) { crushSrc = ctx.createBufferSource(); crushSrc.buffer = song.crushed; crushGain = ctx.createGain(); crushSrc.connect(crushGain); crushGain.connect(master); crushSrc.start(when); }
+      songSrc = ctx.createBufferSource(); songSrc.buffer = song.buffer; songSrc.playbackRate.value = sp; songGain = ctx.createGain(); songSrc.connect(songGain); songGain.connect(master);
+      if (song.crushed) { crushSrc = ctx.createBufferSource(); crushSrc.buffer = song.crushed; crushSrc.playbackRate.value = sp; crushGain = ctx.createGain(); crushSrc.connect(crushGain); crushGain.connect(master); crushSrc.start(when); }
       else { crushGain = null; }
       if (song.isDemo) { songGain.gain.value = Math.min(1, cfg.vol * 1.6 + 0.2); } else mixGains();
       songSrc.start(when);
@@ -233,7 +249,7 @@
   function ell(c, x, y, rx, ry, fill, rot) { c.fillStyle = fill; c.beginPath(); c.ellipse(x, y, rx, ry, rot || 0, 0, 6.3); c.fill(); }
   // The dancing bear: bobs and sways on the beat, plays the sax, puffs its cheeks, jumps on a hit, droops on a mistake.
   function drawBear(c, gt) {
-    var per = song ? 60 / song.chart.bpm : 0.6, b0 = song ? (song.chart.beat0 || 0) : 0, u = (gt - b0) / per;
+    var per = song ? 60 / cur.bpm : 0.6, b0 = song ? (cur.beat0) : 0, u = (gt - b0) / per;
     var ph = ((u % 1) + 1) % 1, beatN = Math.floor(u), side = beatN % 2 === 0 ? 1 : -1;
     var playing = now() < playingUntil, live = gt > -0.5;
     var bob = live ? Math.sin(Math.PI * ph) * 12 : Math.sin(now() * 2) * 3, sway = live ? Math.sin(u * Math.PI) * 0.09 : 0;
@@ -285,7 +301,7 @@
     }
     c.strokeStyle = '#4a3a68'; c.lineWidth = 2; for (var q = 0; q <= 3; q++) { c.beginPath(); c.moveTo(HX + q * LW, TOPY); c.lineTo(HX + q * LW, 540); c.stroke(); }
     // beat flashes on the lane edges
-    if (song && gt > 0) { var per = 60 / song.chart.bpm, pp = (((gt - (song.chart.beat0 || 0)) / per) % 1 + 1) % 1; if (pp < 0.15) { c.fillStyle = 'rgba(255,255,255,' + (0.18 * (1 - pp / 0.15)) + ')'; c.fillRect(HX, HITY - 2, LW * 3, 4); } }
+    if (song && gt > 0) { var per = 60 / cur.bpm, pp = (((gt - (cur.beat0)) / per) % 1 + 1) % 1; if (pp < 0.15) { c.fillStyle = 'rgba(255,255,255,' + (0.18 * (1 - pp / 0.15)) + ')'; c.fillRect(HX, HITY - 2, LW * 3, 4); } }
     for (var h = 0; h < 3; h++) { c.strokeStyle = COL[h]; c.lineWidth = 5; c.beginPath(); c.arc(HX + h * LW + LW / 2, HITY, 34, 0, 6.3); c.stroke(); c.fillStyle = COL[h]; c.font = '700 20px sans-serif'; c.textAlign = 'center'; c.fillText(KEYS[h], HX + h * LW + LW / 2, HITY + 7); }
     // notes
     var ap = approach(), span = HITY - TOPY;
@@ -317,7 +333,7 @@
     c.fillStyle = '#f6efdc'; c.font = '700 18px sans-serif'; c.fillText(sc.combo + ' in a row', 710, 262);
     c.fillStyle = '#a99bc0'; c.font = '600 14px sans-serif'; c.fillText('Accuracy ' + Math.round(S.accuracy(sc) * 100) + '%', 710, 286);
     if (song && gt < 0) { c.textAlign = 'center'; c.fillStyle = '#ffe9a0'; c.font = '800 34px sans-serif'; c.fillText(gt < -1.2 ? 'Get ready…' : 'Go!', HX + LW * 1.5, 250); }
-    var pr = song ? Math.max(0, Math.min(1, gt / song.chart.duration)) : 0; c.fillStyle = '#2a2040'; c.fillRect(HX, 8, LW * 3, 8); c.fillStyle = '#e8b84a'; c.fillRect(HX, 8, LW * 3 * pr, 8);
+    var pr = song ? Math.max(0, Math.min(1, gt / cur.duration)) : 0; c.fillStyle = '#2a2040'; c.fillRect(HX, 8, LW * 3, 8); c.fillStyle = '#e8b84a'; c.fillRect(HX, 8, LW * 3 * pr, 8);
     c.textAlign = 'left'; c.fillStyle = '#a99bc0'; c.font = '600 13px sans-serif'; c.fillText(song ? song.name : '', 24, 30);
   }
 
@@ -347,10 +363,12 @@
     ready: function () { return !!(song && song.chart); },
     demo: function () { $('demo').click(); },
     setMode: function (m) { cfg.mode = m; },
+    setSpeed: function (v) { cfg.speed = v; },
+    builtin: function () { return loadBuiltin(); },
     start: function () { play(); },
     advance: function (dt) { var n = Math.max(1, Math.round(dt * 60)); for (var i = 0; i < n; i++) { T += dt / n; tick(dt / n); } },
     press: press, release: release, now: now,
-    info: function () { return { mode: mode, score: sc.score, combo: sc.combo, best: sc.best, perfect: sc.perfect, good: sc.good, miss: sc.miss, total: sc.total, notes: notes.length, holds: notes.filter(function (n) { return n.hold; }).length, held: hstats.done, broke: hstats.broke, mult: S.multiplier(sc), gt: gtime(), chart: song && song.chart ? { n: song.chart.notes.length, bpm: song.chart.bpm } : null, stars: S.stars(sc) }; },
+    info: function () { return { mode: mode, score: sc.score, combo: sc.combo, best: sc.best, perfect: sc.perfect, good: sc.good, miss: sc.miss, total: sc.total, notes: notes.length, holds: notes.filter(function (n) { return n.hold; }).length, held: hstats.done, broke: hstats.broke, mult: S.multiplier(sc), gt: gtime(), chart: song && song.chart ? { n: song.chart.notes.length, bpm: cur.bpm } : null, stars: S.stars(sc) }; },
     bot: function (kind, max) {
       var idx = 0, rel = [], early = kind === 'sloppy' ? 0.12 : 0;
       for (var n = 0; n < max * 60 && mode !== 'ended'; n++) {
