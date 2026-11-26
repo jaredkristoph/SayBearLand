@@ -86,6 +86,30 @@
     ng.gain.setValueAtTime(0.0001, t); ng.gain.linearRampToValueAtTime(0.09, t + 0.015); ng.gain.exponentialRampToValueAtTime(0.0001, t + 0.12);
     ns.connect(nb); nb.connect(ng); ng.connect(master); ns.start(t); ns.stop(t + 0.15);
   }
+  // Free-play drums on J K L: kick, snare, hi-hat. They add rhythm and do not affect the score.
+  function drumSound(name) {
+    if (!ctx) return; var t = ctx.currentTime;
+    if (name === 'kick') {
+      var o = ctx.createOscillator(), g = ctx.createGain(); o.type = 'sine'; o.frequency.setValueAtTime(160, t); o.frequency.exponentialRampToValueAtTime(42, t + 0.16);
+      g.gain.setValueAtTime(0.9, t); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.26); o.connect(g); g.connect(master); o.start(t); o.stop(t + 0.3);
+      var cl = ctx.createBufferSource(), cg = ctx.createGain(), cf = ctx.createBiquadFilter(); cl.buffer = noiseBuf; cf.type = 'lowpass'; cf.frequency.value = 1200; cg.gain.setValueAtTime(0.25, t); cg.gain.exponentialRampToValueAtTime(0.0001, t + 0.015); cl.connect(cf); cf.connect(cg); cg.connect(master); cl.start(t); cl.stop(t + 0.03);
+    } else if (name === 'snare') {
+      var ns = ctx.createBufferSource(), nf = ctx.createBiquadFilter(), ng = ctx.createGain(); ns.buffer = noiseBuf; nf.type = 'bandpass'; nf.frequency.value = 2000; nf.Q.value = 0.6;
+      ng.gain.setValueAtTime(0.7, t); ng.gain.exponentialRampToValueAtTime(0.0001, t + 0.2); ns.connect(nf); nf.connect(ng); ng.connect(master); ns.start(t); ns.stop(t + 0.25);
+      var to = ctx.createOscillator(), tg = ctx.createGain(); to.type = 'triangle'; to.frequency.setValueAtTime(240, t); to.frequency.exponentialRampToValueAtTime(150, t + 0.08); tg.gain.setValueAtTime(0.45, t); tg.gain.exponentialRampToValueAtTime(0.0001, t + 0.12); to.connect(tg); tg.connect(master); to.start(t); to.stop(t + 0.15);
+    } else {
+      var hs = ctx.createBufferSource(), hf = ctx.createBiquadFilter(), hg = ctx.createGain(); hs.buffer = noiseBuf; hf.type = 'highpass'; hf.frequency.value = 7500;
+      hg.gain.setValueAtTime(0.35, t); hg.gain.exponentialRampToValueAtTime(0.0001, t + 0.07); hs.connect(hf); hf.connect(hg); hg.connect(master); hs.start(t); hs.stop(t + 0.1);
+    }
+  }
+  var drumEls = { kick: document.querySelector('.dpad[data-d=kick]'), snare: document.querySelector('.dpad[data-d=snare]'), hat: document.querySelector('.dpad[data-d=hat]') };
+  var drumCount = 0;
+  function drum(name) {
+    if (mode !== 'playing') return;
+    drumCount++; drumSound(name);
+    var el = drumEls[name]; el.classList.add('on'); setTimeout(function () { el.classList.remove('on'); }, 90);
+  }
+  [].forEach.call(document.querySelectorAll('.dpad'), function (b) { b.addEventListener('pointerdown', function (e) { e.preventDefault(); drum(b.dataset.d); }); });
   function woodtick(t, strong) {
     if (!ctx) return; var o = ctx.createOscillator(), gg = ctx.createGain();
     o.type = 'sine'; o.frequency.value = strong ? 1500 : 1100; gg.gain.setValueAtTime(0.0001, t); gg.gain.exponentialRampToValueAtTime(strong ? 0.12 : 0.07, t + 0.003); gg.gain.exponentialRampToValueAtTime(0.0001, t + 0.05);
@@ -125,7 +149,7 @@
   var song = null;            // {name, raw:{samples,sr}|null, buffer, chart}
   var T = 0;                  // manual test clock
   function setStatus(s) { $('status').textContent = s || ''; }
-  function show(id) { ['title', 'ready', 'pause', 'end'].forEach(function (i) { $(i).hidden = i !== id; }); $('pads').hidden = id !== null && id !== 'pause'; $('pausebtn').hidden = id !== null; if (id !== null && id !== 'pause') mode = id === 'end' ? 'ended' : id; }
+  function show(id) { ['title', 'ready', 'pause', 'end'].forEach(function (i) { $(i).hidden = i !== id; }); $('pads').hidden = id !== null && id !== 'pause'; $('drums').hidden = id !== null && id !== 'pause'; $('pausebtn').hidden = id !== null; if (id !== null && id !== 'pause') mode = id === 'end' ? 'ended' : id; }
   function decodeFile(file) {
     return file.arrayBuffer().then(function (ab) {
       var c = ctx || new (window.OfflineAudioContext || window.webkitOfflineAudioContext)(1, 44100, 44100);
@@ -239,11 +263,13 @@
       else { n.state = 'done'; hstats.done++; S.holdBonus(sc, 2); say('HELD!', lane, '#7be07b'); }
     });
   }
-  var KEYMAP = { a: 0, s: 1, d: 2, arrowleft: 0, arrowdown: 1, arrowright: 2, j: 0, k: 1, l: 2 };
+  var KEYMAP = { a: 0, s: 1, d: 2, arrowleft: 0, arrowdown: 1, arrowright: 2 };
+  var DRUMKEY = { j: 'kick', k: 'snare', l: 'hat' };
   addEventListener('keydown', function (e) {
     var k = e.key.toLowerCase(); if (e.repeat) return;
     if (k === 'p' || k === 'escape') { pause(); return; }
     if (k in KEYMAP) { e.preventDefault(); press(KEYMAP[k]); }
+    else if (k in DRUMKEY) { e.preventDefault(); drum(DRUMKEY[k]); }
   });
   addEventListener('keyup', function (e) { var k = e.key.toLowerCase(); if (k in KEYMAP) release(KEYMAP[k]); });
   [].forEach.call(document.querySelectorAll('.pad'), function (b) {
@@ -252,7 +278,7 @@
   });
 
   function finish() {
-    mode = 'ended'; stopSong(); show('end'); $('pads').hidden = true;
+    mode = 'ended'; stopSong(); show('end'); $('pads').hidden = true; $('drums').hidden = true;
     var st = S.stars(sc); $('endstars').textContent = '★★★'.slice(0, st) + '☆☆☆'.slice(0, 3 - st);
     $('endt').textContent = st === 3 ? 'Superb sax!' : st === 2 ? 'Nice playing!' : st === 1 ? 'Good start!' : 'Keep practising!';
     $('endp').textContent = 'Score ' + sc.score + ' · accuracy ' + Math.round(S.accuracy(sc) * 100) + '% · best streak ' + sc.best + ' · long notes held ' + hstats.done + ' · perfect ' + sc.perfect + ', good ' + sc.good + ', missed ' + sc.miss;
@@ -384,7 +410,7 @@
     builtin: function () { return loadBuiltin(); },
     start: function () { play(); },
     advance: function (dt) { var n = Math.max(1, Math.round(dt * 60)); for (var i = 0; i < n; i++) { T += dt / n; tick(dt / n); } },
-    press: press, release: release, now: now,
+    press: press, release: release, now: now, drum: drum, drums: function () { return drumCount; },
     info: function () { return { mode: mode, score: sc.score, combo: sc.combo, best: sc.best, perfect: sc.perfect, good: sc.good, miss: sc.miss, total: sc.total, notes: notes.length, holds: notes.filter(function (n) { return n.hold; }).length, held: hstats.done, broke: hstats.broke, mult: S.multiplier(sc), gt: gtime(), chart: song && song.chart ? { n: song.chart.notes.length, bpm: cur.bpm } : null, stars: S.stars(sc) }; },
     bot: function (kind, max) {
       var idx = 0, rel = [], early = kind === 'sloppy' ? 0.12 : 0;

@@ -28,6 +28,10 @@ p{margin:0;color:var(--dim);line-height:1.55;max-width:620px}
 .pad{flex:1;height:64px;margin:0 3px;border:0;border-radius:12px;font:800 26px "Trebuchet MS",sans-serif;color:#1a1224;cursor:pointer;opacity:.92}
 .pad[data-l="0"]{background:var(--l0)}.pad[data-l="1"]{background:var(--l1)}.pad[data-l="2"]{background:var(--l2)}
 .pad.on{transform:scale(.92);filter:brightness(1.4)}
+#drums{position:absolute;left:706px;width:200px;bottom:14px;display:flex;gap:8px}
+.dpad{flex:1;height:58px;border:2px solid #5b4a7a;border-radius:12px;background:#241a36;color:var(--dim);font:700 11px "Trebuchet MS",sans-serif;letter-spacing:1px;cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px}
+.dpad b{font-size:20px;color:var(--ink)}
+.dpad.on{background:#5b4a7a;transform:scale(.92)}
 #pausebtn{position:absolute;right:16px;top:12px;background:#2a2040;color:var(--ink);border:1px solid #5b4a7a;border-radius:8px;padding:4px 10px;cursor:pointer;font:600 12px sans-serif}
 #status{color:var(--gold);min-height:22px}
 .stars{font-size:46px;letter-spacing:8px;color:var(--gold)}
@@ -35,6 +39,7 @@ p{margin:0;color:var(--dim);line-height:1.55;max-width:620px}
 <div id="wrap"><div id="stage">
   <canvas id="cv" width="960" height="540"></canvas>
   <div id="pads" hidden><button class="pad" data-l="0">A</button><button class="pad" data-l="1">S</button><button class="pad" data-l="2">D</button></div>
+  <div id="drums" hidden><button class="dpad" data-d="kick"><b>J</b>KICK</button><button class="dpad" data-d="snare"><b>K</b>SNARE</button><button class="dpad" data-d="hat"><b>L</b>HAT</button></div>
   <button id="pausebtn" hidden>PAUSE (P)</button>
 
   <div class="screen" id="title">
@@ -52,7 +57,7 @@ p{margin:0;color:var(--dim);line-height:1.55;max-width:620px}
   </div>
   <div class="screen" id="ready" hidden>
     <h2 id="songname"></h2><p id="songinfo"></p>
-    <p>Keys: <b>A</b> · <b>S</b> · <b>D</b> (or ← ↓ → · J K L) — or tap the pads. A note in the left lane wants A, middle S, right D. Notes slide down toward the glowing rings: press the button when a note reaches its ring.</p>
+    <p>Keys: <b>A</b> · <b>S</b> · <b>D</b> (or ← ↓ →), or tap the pads. Drums on the side: <b>J</b> kick · <b>K</b> snare · <b>L</b> hat, play them any time for fun. A note in the left lane wants A, middle S, right D. Notes slide down toward the glowing rings: press the button when a note reaches its ring.</p>
     <div class="row"><button class="btn" id="start">START</button><button class="btn alt" id="back">Choose another song</button></div>
   </div>
   <div class="screen" id="pause" hidden><h2>PAUSED</h2><button class="btn" id="resume">RESUME</button></div>
