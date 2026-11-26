@@ -176,7 +176,8 @@
     });
     assignLanes(notes);
     notes.forEach(function (n) { n.dur = Math.max(0.25, Math.min(1.2, step * P * 0.92)); });
-    notes = mergeHolds(notes, step, P);
+    var drums = addDrums(notes, P * step, opt.mode, 1.4);
+    notes = mergeHolds(notes, step, P).concat(drums).sort(function (a, b) { return a.t - b.t; });
     return { notes: notes, bpm: bpm, duration: total, step: step, beat0: grid.beats[0] || 0 };
   }
   // Same pitch on following grid steps becomes one long hold note (hold: true, len seconds).
@@ -191,6 +192,20 @@
     }
     return out;
   }
+  // Drum notes (lanes 3..5 = kick, snare, hat) sit halfway between neighbouring sax notes, so the hands alternate.
+  var DRUM_LANE = { kick: 3, snare: 4, hat: 5 };
+  var DRUM_PATTERN = { easy: ['kick', 'snare'], normal: ['kick', 'hat', 'snare', 'hat'] };
+  function addDrums(notes, P, mode, maxGap) {
+    var pat = DRUM_PATTERN[mode] || DRUM_PATTERN.easy, every = mode === 'normal' ? 1 : 2, out = [], idx = 0;
+    for (var k = 0; k + 1 < notes.length; k++) {
+      var gap = notes[k + 1].t - notes[k].t;
+      if (gap > maxGap * P || gap < 0.5) continue;
+      if (k % every !== (every - 1)) continue;
+      var name = pat[idx++ % pat.length];
+      out.push({ t: notes[k].t + gap / 2, lane: DRUM_LANE[name], drum: name, dur: 0.15 });
+    }
+    return out;
+  }
   function multiplier(sc) { return 1 + Math.min(3, Math.floor(sc.combo / 8)); }
   function holdBonus(sc, ticks) { sc.score += 15 * ticks * multiplier(sc); }
 
@@ -199,6 +214,7 @@
     var spb = 60 / bpm, t = 1.0, notes = [];
     list.forEach(function (p) { if (p[0] != null) { var nn = { t: t, midi: fold(p[0]), raw: p[0], dur: Math.max(0.22, p[1] * spb - 0.05) }; if (p[1] >= 1.5) { nn.hold = true; nn.len = p[1] * spb - 0.12; nn.dur = nn.len; } notes.push(nn); } t += p[1] * spb; });
     assignLanes(notes);
+    notes = notes.concat(addDrums(notes, spb, 'easy', 2.2)).sort(function (a, b) { return a.t - b.t; });
     return { notes: notes, bpm: bpm, duration: t + 1.5, beat0: 1.0 };
   }
 
@@ -236,5 +252,5 @@
 
   return { BARI_LOW: BARI_LOW, BARI_HIGH: BARI_HIGH, WIN: WIN, fft: fft, downmix: downmix, fluxOf: fluxOf, onsetsOf: onsetsOf, tempoOf: tempoOf, yin: yin,
     beatGrid: beatGrid, hzToMidi: hzToMidi, fold: fold, noteName: noteName, assignLanes: assignLanes, buildChart: buildChart, chartFromMelody: chartFromMelody,
-    mergeHolds: mergeHolds, multiplier: multiplier, holdBonus: holdBonus, judge: judge, newScore: newScore, applyJudge: applyJudge, accuracy: accuracy, stars: stars, tryHit: tryHit, DEMO: DEMO, select: select };
+    addDrums: addDrums, DRUM_LANE: DRUM_LANE, mergeHolds: mergeHolds, multiplier: multiplier, holdBonus: holdBonus, judge: judge, newScore: newScore, applyJudge: applyJudge, accuracy: accuracy, stars: stars, tryHit: tryHit, DEMO: DEMO, select: select };
 });
