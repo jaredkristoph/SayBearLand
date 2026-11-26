@@ -35,6 +35,8 @@ melody.forEach(([t, m]) => {
   assert.ok(n.midi >= S.BARI_LOW && n.midi <= S.BARI_HIGH);
   assert.ok(n.lane >= 0 && n.lane <= 2 && n.dur >= 0.22);
 });
+// notes sit on a steady beat
+for (let i = 1; i < chart.notes.length; i++) { const g = chart.notes[i].t - chart.notes[i - 1].t, k = Math.round(g / 0.6); assert.ok(k >= 1 && Math.abs(g - k * 0.6) < 0.08, 'gap ' + g); }
 // lanes follow contour
 const c2 = S.assignLanes([{ midi: 50 }, { midi: 55 }, { midi: 55 }, { midi: 48 }]);
 assert.deepStrictEqual(c2.map(n => n.lane), [1, 2, 1, 0]);

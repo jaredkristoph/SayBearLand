@@ -136,19 +136,47 @@
       });
     return chosen.sort(function (a, b) { return a.t - b.t; });
   }
-  // samples: Float32Array mono at sr. Returns {notes, bpm, duration}.
+  // Beat grid: global tempo + phase, then a gentle phase-locked tracker so the grid follows slow drift.
+  function beatGrid(fl, bpm, total) {
+    var f = fl.flux, dt = fl.hop / fl.sr, off = dt * 1.5, P = 60 / bpm, n = f.length, i;
+    function at(t) { var k = Math.round((t - off) / dt); if (k < 1 || k >= n - 1) return 0; return Math.max(f[k - 1], f[k], f[k + 1]); }
+    var bestPh = 0, best = -1;
+    for (var ph = 0; ph < P; ph += dt / 2) { var sc = 0; for (var t = ph; t < total - 0.2; t += P) sc += at(t); if (sc > best) { best = sc; bestPh = ph; } }
+    var mean = 0; for (i = 0; i < n; i++) mean += f[i]; mean /= Math.max(1, n);
+    var beats = [], t2 = bestPh;
+    while (t2 < total - 0.3) {
+      var a = Math.round((t2 - 0.15 * P - off) / dt), b = Math.round((t2 + 0.15 * P - off) / dt), pk = -1, bi = -1;
+      for (i = Math.max(1, a); i <= Math.min(n - 2, b); i++) if (f[i] > pk) { pk = f[i]; bi = i; }
+      if (bi >= 0 && pk > mean * 1.8) t2 += 0.3 * (bi * dt + off - t2);
+      beats.push(t2); t2 += P;
+    }
+    return { beats: beats, period: P };
+  }
+  function rmsAt(x, rate, t, len) {
+    var a = Math.max(0, Math.floor(t * rate)), b = Math.min(x.length, a + Math.floor(len * rate)), s = 0;
+    for (var i = a; i < b; i++) s += x[i] * x[i];
+    return b > a ? Math.sqrt(s / (b - a)) : 0;
+  }
+  // samples: Float32Array mono at sr. A note on every beat (every 2nd/3rd beat when the tempo is fast).
   function buildChart(samples, sr, opt) {
     opt = opt || {};
     var dm = downmix(samples, sr, 11025), x = dm.data, rate = dm.sr, total = x.length / rate;
-    var fl = fluxOf(x, rate), bpm = tempoOf(fl), ons = select(onsetsOf(fl), opt.mode || 'easy', total);
-    var notes = [], last = 52;
-    ons.forEach(function (o) {
-      var hz = yin(x, Math.floor((o.t + 0.05) * rate), 1024, rate, 55, 800), raw = hz ? hzToMidi(hz) : null;
-      var midi = raw != null ? fold(raw) : last; last = midi;
-      notes.push({ t: o.t, midi: midi, raw: raw, strength: o.strength });
+    var fl = fluxOf(x, rate), bpm = tempoOf(fl), grid = beatGrid(fl, bpm, total), P = grid.period;
+    var minGap = (opt.mode === 'normal') ? 0.34 : 0.5, step = Math.max(1, Math.ceil(minGap / P - 0.05));
+    var cand = [], i;
+    for (i = 0; i < grid.beats.length; i += step) if (grid.beats[i] > 0.5 && grid.beats[i] < total - 0.4) cand.push(grid.beats[i]);
+    var levels = cand.map(function (t) { return rmsAt(x, rate, t, 0.12); }), sorted = levels.slice().sort(function (a, b) { return a - b; });
+    var ref = sorted.length ? sorted[Math.floor(sorted.length * 0.9)] : 0, notes = [], last = 52;
+    cand.forEach(function (t, k) {
+      if (levels[k] < ref * 0.12) return;
+      var hz = null, offs = [0.05, 0.1, 0.02, 0.15];
+      for (var q = 0; q < offs.length && !hz; q++) hz = yin(x, Math.floor((t + offs[q]) * rate), 1024, rate, 55, 800);
+      var raw = hz ? hzToMidi(hz) : null, midi = raw != null ? fold(raw) : last; last = midi;
+      notes.push({ t: t, midi: midi, raw: raw, strength: levels[k] });
     });
-    assignLanes(notes); setDurations(notes, total);
-    return { notes: notes, bpm: bpm, duration: total };
+    assignLanes(notes);
+    notes.forEach(function (n) { n.dur = Math.max(0.25, Math.min(1.2, step * P * 0.92)); });
+    return { notes: notes, bpm: bpm, duration: total, step: step };
   }
   // Build a chart straight from [midi, beats] pairs (demo song).
   function chartFromMelody(list, bpm) {
@@ -191,6 +219,6 @@
     [64,1],[64,1],[65,1],[67,1],[67,1],[65,1],[64,1],[62,1],[60,1],[60,1],[62,1],[64,1],[62,1.5],[60,.5],[60,2]] };
 
   return { BARI_LOW: BARI_LOW, BARI_HIGH: BARI_HIGH, WIN: WIN, fft: fft, downmix: downmix, fluxOf: fluxOf, onsetsOf: onsetsOf, tempoOf: tempoOf, yin: yin,
-    hzToMidi: hzToMidi, fold: fold, noteName: noteName, assignLanes: assignLanes, buildChart: buildChart, chartFromMelody: chartFromMelody,
+    beatGrid: beatGrid, hzToMidi: hzToMidi, fold: fold, noteName: noteName, assignLanes: assignLanes, buildChart: buildChart, chartFromMelody: chartFromMelody,
     judge: judge, newScore: newScore, applyJudge: applyJudge, accuracy: accuracy, stars: stars, tryHit: tryHit, DEMO: DEMO, select: select };
 });
