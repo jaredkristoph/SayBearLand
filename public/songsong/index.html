@@ -40,12 +40,13 @@ p{margin:0;color:var(--dim);line-height:1.55;max-width:620px}
   <div class="screen" id="title">
     <h1>SONGSONG</h1>
     <h2>Baritone Sax Hero</h2>
-    <p>Upload any song. We find its beat and melody and turn it into a baritone sax part. Tap the three buttons on the beat and <b>your sax plays the tune</b>. Miss a note and the sax stays quiet.</p>
+    <p>Upload any song. We find its beat and melody and turn it into a baritone sax part. Tap the three buttons on the beat and <b>your sax plays the tune</b>. Miss a note and the sax stays quiet. Long notes need the button held down. Keep hitting to build the multiplier.</p>
     <div id="drop">Drop a song here, or <b>click to choose</b> (mp3, wav, m4a, ogg)<input id="file" type="file" accept="audio/*" hidden></div>
     <div class="row"><button class="btn alt" id="demo">Try the demo (Ode to Joy)</button>
       <span class="seg" id="mode"><button data-m="easy" class="on">Easy</button><button data-m="normal">Normal</button></span></div>
     <div id="status"></div>
-    <div class="row opt"><label>Original song volume <input type="range" id="vol" min="0" max="100" value="30"></label>
+    <div class="row opt"><label>Song volume <input type="range" id="vol" min="0" max="100" value="30"></label>
+      <label>8-bit mix <input type="range" id="bit" min="0" max="100" value="70"></label>
       <label>Timing offset <input type="range" id="off" min="-200" max="200" value="0"> <span id="offv">0 ms</span></label></div>
   </div>
   <div class="screen" id="ready" hidden>

@@ -176,14 +176,30 @@
     });
     assignLanes(notes);
     notes.forEach(function (n) { n.dur = Math.max(0.25, Math.min(1.2, step * P * 0.92)); });
-    return { notes: notes, bpm: bpm, duration: total, step: step };
+    notes = mergeHolds(notes, step, P);
+    return { notes: notes, bpm: bpm, duration: total, step: step, beat0: grid.beats[0] || 0 };
   }
+  // Same pitch on following grid steps becomes one long hold note (hold: true, len seconds).
+  function mergeHolds(notes, step, P) {
+    var out = [], i = 0, gap = step * P;
+    while (i < notes.length) {
+      var j = i;
+      while (j + 1 < notes.length && j - i < 3 && notes[j + 1].midi === notes[i].midi && notes[j + 1].t - notes[j].t <= gap * 1.25) j++;
+      var n = notes[i];
+      if (j > i) { n.hold = true; n.len = notes[j].t - n.t + gap * 0.85; n.dur = n.len; }
+      out.push(n); i = j + 1;
+    }
+    return out;
+  }
+  function multiplier(sc) { return 1 + Math.min(3, Math.floor(sc.combo / 8)); }
+  function holdBonus(sc, ticks) { sc.score += 15 * ticks * multiplier(sc); }
+
   // Build a chart straight from [midi, beats] pairs (demo song).
   function chartFromMelody(list, bpm) {
     var spb = 60 / bpm, t = 1.0, notes = [];
-    list.forEach(function (p) { if (p[0] != null) notes.push({ t: t, midi: fold(p[0]), raw: p[0], dur: Math.max(0.22, p[1] * spb - 0.05) }); t += p[1] * spb; });
+    list.forEach(function (p) { if (p[0] != null) { var nn = { t: t, midi: fold(p[0]), raw: p[0], dur: Math.max(0.22, p[1] * spb - 0.05) }; if (p[1] >= 1.5) { nn.hold = true; nn.len = p[1] * spb - 0.12; nn.dur = nn.len; } notes.push(nn); } t += p[1] * spb; });
     assignLanes(notes);
-    return { notes: notes, bpm: bpm, duration: t + 1.5 };
+    return { notes: notes, bpm: bpm, duration: t + 1.5, beat0: 1.0 };
   }
 
   // ---- scoring ----
@@ -196,7 +212,7 @@
     sc.total++;
     if (j === 'perfect' || j === 'good') {
       sc[j]++; sc.combo++; if (sc.combo > sc.best) sc.best = sc.combo;
-      var mult = 1 + Math.min(3, Math.floor(sc.combo / 8));
+      var mult = multiplier(sc);
       sc.score += (j === 'perfect' ? 100 : 60) * mult;
     } else { sc.miss++; sc.combo = 0; }
   }
@@ -220,5 +236,5 @@
 
   return { BARI_LOW: BARI_LOW, BARI_HIGH: BARI_HIGH, WIN: WIN, fft: fft, downmix: downmix, fluxOf: fluxOf, onsetsOf: onsetsOf, tempoOf: tempoOf, yin: yin,
     beatGrid: beatGrid, hzToMidi: hzToMidi, fold: fold, noteName: noteName, assignLanes: assignLanes, buildChart: buildChart, chartFromMelody: chartFromMelody,
-    judge: judge, newScore: newScore, applyJudge: applyJudge, accuracy: accuracy, stars: stars, tryHit: tryHit, DEMO: DEMO, select: select };
+    mergeHolds: mergeHolds, multiplier: multiplier, holdBonus: holdBonus, judge: judge, newScore: newScore, applyJudge: applyJudge, accuracy: accuracy, stars: stars, tryHit: tryHit, DEMO: DEMO, select: select };
 });

@@ -54,6 +54,12 @@ const ns = [{ t: 1, lane: 0 }, { t: 1.1, lane: 1 }, { t: 2, lane: 0 }];
 assert.strictEqual(S.tryHit(ns, 1, 1.05, 'easy'), ns[1]);
 assert.strictEqual(S.tryHit(ns, 2, 1.05, 'easy'), null);
 ns[0].state = 'hit'; assert.strictEqual(S.tryHit(ns, 0, 1.0, 'easy'), null);
+// long holds
+const hm = S.mergeHolds([{ t: 1, midi: 50 }, { t: 1.6, midi: 50 }, { t: 2.2, midi: 50 }, { t: 2.8, midi: 55 }], 1, 0.6);
+assert.strictEqual(hm.length, 2); assert.ok(hm[0].hold && Math.abs(hm[0].len - (1.2 + 0.51)) < 1e-9); assert.ok(!hm[1].hold);
+const m = S.newScore(); m.combo = 0; assert.strictEqual(S.multiplier(m), 1); m.combo = 8; assert.strictEqual(S.multiplier(m), 2); m.combo = 99; assert.strictEqual(S.multiplier(m), 4);
+S.holdBonus(m, 2); assert.strictEqual(m.score, 15 * 2 * 4);
+assert.ok(S.chartFromMelody(S.DEMO.melody, S.DEMO.bpm).notes.some(n => n.hold && n.len > 1));
 // demo chart
 const d = S.chartFromMelody(S.DEMO.melody, S.DEMO.bpm); assert.ok(d.notes.length === S.DEMO.melody.length && d.duration > 20);
 console.log('songsong core ok (' + chart.notes.length + ' notes, bpm ' + chart.bpm + ')');
