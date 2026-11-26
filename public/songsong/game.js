@@ -277,7 +277,7 @@
   }
 
   // ---------- draw ----------
-  var HX = 255, LW = 80, NL = 6, HITY = 428, TOPY = 30, HUDX = 752;
+  var HX = 255, LW = 80, NL = 6, HITY = 398, TOPY = 30, HUDX = 752;
   var COL = ['#3fb6c4', '#e8b84a', '#ee6a56', '#9b7bff', '#ff7ab8', '#7be0a8'], KEYS = ['A', 'S', 'D', 'J', 'K', 'L'], DNAME = ['KICK', 'SNARE', 'HAT'], MCOL = ['#f6efdc', '#3fb6c4', '#e8b84a', '#ee6a56'];
   function approach() { return cfg.mode === 'easy' ? 2.0 : 1.5; }
   function ell(c, x, y, rx, ry, fill, rot) { c.fillStyle = fill; c.beginPath(); c.ellipse(x, y, rx, ry, rot || 0, 0, 6.3); c.fill(); }
@@ -327,6 +327,35 @@
     c.fillStyle = 'rgba(0,0,0,.35)'; c.beginPath(); c.ellipse(150, 478, 70 - bob, 8, 0, 0, 6.3); c.fill();
     c.restore();
   }
+  // Karaoke-style line at the bottom: the next keys to press, in order. The first one is the one to hit now.
+  function drawLyrics(c, gt) {
+    var up = [], i, ev = [];
+    for (i = 0; i < notes.length && up.length < 40; i++) {
+      var n = notes[i];
+      if (n.state === 'hit' || n.state === 'done' || n.state === 'broke' || n.state === 'miss') continue;
+      if (n.t - gt < -0.3 && n.state !== 'holding') continue;
+      up.push(n);
+    }
+    up.forEach(function (n) {
+      var last = ev[ev.length - 1];
+      if (last && Math.abs(n.t - last.t) < 0.12) last.ns.push(n); else ev.push({ t: n.t, ns: [n] });
+    });
+    c.fillStyle = 'rgba(10,6,18,.88)'; c.fillRect(0, 502, 960, 38);
+    c.fillStyle = '#a99bc0'; c.font = '700 12px sans-serif'; c.textAlign = 'left'; c.fillText('PRESS', 18, 525);
+    var x = 100;
+    for (var k = 0; k < Math.min(9, ev.length); k++) {
+      var e = ev[k], first = k === 0, size = first ? 26 : 20, tx = first ? x : x + 14;
+      var label = e.ns.map(function (n) { return KEYS[n.lane] + (n.hold ? '…' : ''); }).join(' + ');
+      c.globalAlpha = first ? 1 : Math.max(0.25, 0.85 - k * 0.09);
+      c.font = '800 ' + size + 'px sans-serif'; var w = c.measureText(label).width;
+      if (first) { var soon = Math.max(0, Math.min(1, 1 - (e.t - gt) / 1.0)); c.fillStyle = COL[e.ns[0].lane]; c.beginPath(); if (c.roundRect) c.roundRect(x - 10, 505, w + 20, 32, 9); else c.rect(x - 10, 505, w + 20, 32); c.fill(); c.strokeStyle = '#fff'; c.lineWidth = 2 + 3 * soon; c.stroke(); c.fillStyle = '#1a1224'; }
+      else c.fillStyle = COL[e.ns[0].lane];
+      c.textAlign = 'left'; c.fillText(label, first ? x : tx, 528);
+      x += (first ? w + 38 : w + 30);
+      c.globalAlpha = 1;
+      if (x > 930) break;
+    }
+  }
   function draw(gt, dt) {
     var c = g2; c.clearRect(0, 0, 960, 540);
     var bg = c.createLinearGradient(0, 0, 0, 540); bg.addColorStop(0, '#2a1d44'); bg.addColorStop(1, '#0e0a17'); c.fillStyle = bg; c.fillRect(0, 0, 960, 540);
@@ -358,6 +387,7 @@
       c.fillStyle = '#1a1224'; c.font = '700 14px sans-serif'; c.textAlign = 'center'; c.fillText(n.hold && !holding ? 'HOLD' : S.noteName(n.midi), x, y + 5); }
       c.globalAlpha = 1;
     }
+    drawLyrics(c, gt);
     drawBear(c, gt);
     for (var p = puffs.length - 1; p >= 0; p--) { var u2 = puffs[p]; u2.life -= dt * 1.2; u2.x += u2.vx * dt; u2.y += u2.vy * dt; if (u2.life <= 0) { puffs.splice(p, 1); continue; } c.globalAlpha = u2.life; c.fillStyle = '#ffe9a0'; c.font = '24px sans-serif'; c.textAlign = 'left'; c.fillText(u2.ch, u2.x, u2.y); c.globalAlpha = 1; }
     for (var k = popups.length - 1; k >= 0; k--) { var pu = popups[k]; pu.life -= dt; if (pu.life <= 0) { popups.splice(k, 1); continue; } c.globalAlpha = Math.min(1, pu.life * 2); c.fillStyle = pu.col; c.font = '800 22px sans-serif'; c.textAlign = 'center'; c.fillText(pu.txt, HX + pu.lane * LW + LW / 2, HITY - 60 - (0.7 - pu.life) * 40); c.globalAlpha = 1; }
