@@ -21,6 +21,8 @@ h2{margin:0 0 6px;font-size:12px;letter-spacing:2px;color:var(--dim);text-transf
 .seg{display:inline-flex;border:2px solid var(--line);border-radius:10px;overflow:hidden}
 .seg button{background:#1a1726;color:var(--ink);border:0;padding:8px 12px;font:700 13px "Trebuchet MS",sans-serif;cursor:pointer}
 .seg button.on{background:var(--acc);color:#1a0d0a}
+.sw{width:34px;height:34px;border-radius:50%;border:3px solid var(--line);cursor:pointer;padding:0}.sw.on{border-color:#fff}
+input[type=color]{width:34px;height:26px;border:0;background:none;padding:0}
 .btn{font:700 15px "Trebuchet MS",sans-serif;padding:10px 16px;border:0;border-radius:10px;background:var(--acc);color:#1a0d0a;cursor:pointer}
 .btn.alt{background:#2a2638;color:var(--ink)}.btn.rec{background:#e5334b;color:#fff}
 .btn:disabled{opacity:.5;cursor:default}
@@ -46,6 +48,11 @@ input[type=range]{width:120px}
         <span class="seg" id="spd"><button data-s="0.7">Chill</button><button data-s="1" class="on">Normal</button><button data-s="1.5">Hyper</button></span></div>
       <div class="row" style="margin-top:8px"><label>Volume <input type="range" id="vol" min="0" max="100" value="80"></label>
         <label><input type="checkbox" id="under"> original song softly underneath</label></div></div>
+    <div><h2>4 · Style it</h2>
+      <div class="row" id="pals"></div>
+      <div class="row" style="margin-top:8px"><span class="seg" id="shp"><button data-h="circle" class="on">●</button><button data-h="square">■</button><button data-h="tri">▲</button><button data-h="star">★</button><button data-h="heart">♥</button></span>
+        <label>Size <input type="range" id="bsz" min="60" max="150" value="100"></label></div>
+      <div class="row" style="margin-top:8px"><label>Balls <input type="color" id="cBall" value="#ff6a4d"></label><label>Ring <input type="color" id="cRing" value="#ff6a4d"></label><label>Back <input type="color" id="cBg" value="#050507"></label><button class="btn alt" id="cReset" style="padding:6px 10px;font-size:12px">Reset colours</button></div></div>
     <div class="row"><button class="btn" id="start">▶ Start</button><button class="btn rec" id="rec">● Record video</button></div>
     <div id="status"></div>
     <div id="saveRow" hidden><button class="btn" id="save">Save video</button></div>
