@@ -6,7 +6,7 @@
   var cv = $('cv'), g = cv.getContext('2d');
   var FORMATS = { v: { W: 720, H: 1280 }, s: { W: 720, H: 720 }, h: { W: 1280, H: 720 } };
   var GAPS = { 0.35: 0.85, 0.5: 0.5, 0.85: 0.34, 1.3: 0.2 };
-  var cfg = { type: 'redzone', fmt: 'v', speed: 0.5, vol: 0.8, under: false, reveal: false, pal: 'fire', shape: 'circle', size: 1, cBall: null, cRing: null, cBg: null };
+  var cfg = { type: 'redzone', fmt: 'v', speed: 0.5, vol: 0.8, under: false, reveal: false, gm: 1, el: 1, perp: 0, seed: null, dmin: 50, dmax: 70, pal: 'fire', shape: 'circle', size: 1, cBall: null, cRing: null, cBg: null };
   var PALS = { fire: { ball: '#ff6a4d', ring: '#ff6a4d', lead: '#b6f23a', bg: '#050507', hr: [0, 60] }, ocean: { ball: '#3ad0ff', ring: '#3a8bff', lead: '#fff27a', bg: '#03070d', hr: [170, 240] }, neon: { ball: '#ff3df0', ring: '#b84dff', lead: '#3dffb0', bg: '#07040d', hr: [270, 330] }, candy: { ball: '#ff8fc8', ring: '#ff5fa8', lead: '#7af0ff', bg: '#10060c', hr: [300, 360] }, forest: { ball: '#5dff8a', ring: '#2ecc71', lead: '#ffd84d', bg: '#030a05', hr: [90, 160] }, rainbow: { ball: '#ffd84d', ring: '#ff6a4d', lead: '#ffffff', bg: '#050507', hr: [0, 360], cyc: true }, mono: { ball: '#ffffff', ring: '#cfcfcf', lead: '#ffd84d', bg: '#000000', hr: null } };
   try { var sv = JSON.parse(localStorage.getItem('2dcr8') || '{}'); ['type', 'fmt'].forEach(function (k) { if (sv[k]) cfg[k] = sv[k]; }); if (sv.speed) cfg.speed = sv.speed >= 1.2 ? 1.3 : sv.speed >= 0.8 ? 0.85 : sv.speed <= 0.4 ? 0.35 : 0.5; ['pal', 'shape', 'size', 'cBall', 'cRing', 'cBg'].forEach(function (k) { if (sv[k] != null) cfg[k] = sv[k]; }); } catch (e) {}
   function save() { try { localStorage.setItem('2dcr8', JSON.stringify({ type: cfg.type, fmt: cfg.fmt, speed: cfg.speed, pal: cfg.pal, shape: cfg.shape, size: cfg.size, cBall: cfg.cBall, cRing: cfg.cRing, cBg: cfg.cBg })); } catch (e) {} }
@@ -86,6 +86,38 @@
   $('cReset').onclick = function () { cfg.cBall = cfg.cRing = cfg.cBg = null; cfg.size = 1; syncStyle(); save(); };
   function applyFormat() { var f = FORMATS[cfg.fmt]; cv.width = f.W; cv.height = f.H; layoutFor(); }
 
+  // ---------- physics + length search ----------
+  function physUI() { $('gmV').textContent = cfg.gm.toFixed(1); $('elV').textContent = Math.round(cfg.el * 100) + '%'; $('pdV').textContent = Math.round(cfg.perp); $('durV').textContent = cfg.dmin + '–' + cfg.dmax + ' s'; $('rand').hidden = cfg.seed == null; }
+  $('gm').oninput = function () { cfg.gm = this.value / 100; cfg.seed = cfg.seed; physUI(); };
+  $('el').oninput = function () { cfg.el = this.value / 100; physUI(); };
+  $('pd').oninput = function () { cfg.perp = +this.value; physUI(); };
+  ['gm', 'el', 'pd'].forEach(function (id) { $(id).onchange = function () { restart(); }; });
+  $('dmin').oninput = function () { cfg.dmin = +this.value; if (cfg.dmax < cfg.dmin) { cfg.dmax = cfg.dmin; $('dmax').value = cfg.dmax; } physUI(); };
+  $('dmax').oninput = function () { cfg.dmax = +this.value; if (cfg.dmin > cfg.dmax) { cfg.dmin = cfg.dmax; $('dmin').value = cfg.dmin; } physUI(); };
+  $('phReset').onclick = function () { cfg.gm = 1; cfg.el = 1; cfg.perp = 0; $('gm').value = 100; $('el').value = 100; $('pd').value = 0; physUI(); restart(); };
+  $('rand').onclick = function () { cfg.seed = null; physUI(); restart(); status('Random sim again.'); };
+  var searching = false;
+  function videoSecs(w) { return w.time / (cfg.speed * (cfg.reveal ? 0.78 : 1)) + 3; }
+  function searchSeed(lo, hi) {
+    return new Promise(function (resolve) {
+      var s = 0, best = null, bestD = 1e9, t0 = performance.now();
+      function one() {
+        s++; var w = C.createWorld(cfg.type, { seed: s, gm: cfg.gm, el: cfg.el, perp: cfg.perp }), guard = 0;
+        while (!w.over && w.time < 240 && guard++ < 480) for (var i = 0; i < 60 && !w.over; i++) C.step(w, C.DT);
+        var d = w.over ? videoSecs(w) : 1e9, off = d < lo ? lo - d : d > hi ? d - hi : 0;
+        if (off < bestD) { bestD = off; best = { seed: s, secs: d }; }
+        if (off === 0 || s >= 60 || performance.now() - t0 > 25000) return resolve({ seed: best.seed, secs: best.secs, exact: bestD === 0 });
+        status('Searching… tried ' + s + ' sims (closest so far ' + Math.round(best.secs) + ' s)'); setTimeout(one, 0);
+      }
+      setTimeout(one, 0);
+    });
+  }
+  $('find').onclick = function () {
+    if (searching) return; searching = true; $('find').disabled = true; status('Searching for a ' + cfg.dmin + '–' + cfg.dmax + ' s sim…');
+    searchSeed(cfg.dmin, cfg.dmax).then(function (r) { searching = false; $('find').disabled = false; cfg.seed = r.seed; physUI(); initAudio(); restart();
+      status(r.exact ? 'Found one: about ' + Math.round(r.secs) + ' s at this speed. Press Record to capture exactly this sim.' : 'Closest I could find is about ' + Math.round(r.secs) + ' s. Change the speed (Zen is slower, Hyper is faster) to reach ' + cfg.dmin + '–' + cfg.dmax + ' s.'); });
+  };
+
   // ---------- run state ----------
   var world = null, player = null, notesPlayed = 0, parts = [], trail = [], pulse = 0, flash = 0, doneAt = null, lastCount = 0, popT = 0, lay = null;
   var recording = null, recAuto = null;
@@ -99,7 +131,7 @@
   function restart(opts) {
     opts = opts || {};
     stopUnder();
-    world = C.createWorld(cfg.type, { seed: opts.seed != null ? opts.seed : (Math.random() * 1e9) | 0 });
+    world = C.createWorld(cfg.type, { seed: opts.seed != null ? opts.seed : cfg.seed != null ? cfg.seed : (Math.random() * 1e9) | 0, gm: cfg.gm, el: cfg.el, perp: cfg.perp });
     player = C.createPlayer(melody, GAPS[cfg.speed] || 0.34, durs); notesPlayed = 0; parts = []; trail = []; pulse = 0; flash = 0; doneAt = null; lastCount = world.balls.length; popT = 0; acc = 0;
     if (ctx && ctx.state !== 'running') ctx.resume();
     if (cfg.under && songBuf && ctx) { underSrc = ctx.createBufferSource(); underSrc.buffer = songBuf; underGain = ctx.createGain(); underGain.gain.value = 0.22; underSrc.connect(underGain); underGain.connect(master); underSrc.start(); }
@@ -124,6 +156,7 @@
     recording.start(250); $('rec').textContent = '■ Stop recording'; status('Recording… it stops by itself a moment after the sim finishes.');
     recAuto = setTimeout(stopRec, 120000);
   };
+  $('fmtTag').textContent = (function () { var m = pickMime(); return m ? (/mp4/.test(m) ? 'saves as MP4' : 'saves as WEBM') : ''; })();
   function stopRec() { clearTimeout(recAuto); if (recording && recording.state !== 'inactive') recording.stop(); }
   $('save').onclick = function () {
     if (!savedBlob) return; var a = document.createElement('a'); a.href = URL.createObjectURL(savedBlob); a.download = '2dcr8-' + cfg.type + '.' + savedExt; document.body.appendChild(a); a.click();
@@ -227,13 +260,13 @@
   }
   function loop(ts) { var dt = Math.min(0.05, (ts - last) / 1000 || 0.016); last = ts; frame(dt); requestAnimationFrame(loop); }
 
-  syncStyle(); applyFormat(); restart({ seed: 7 });
+  physUI(); syncStyle(); applyFormat(); restart({ seed: 7 });
   if (!TEST) requestAnimationFrame(loop); else draw(world);
 
   if (TEST) window.__cr = {
     start: function (type, o) { o = o || {}; cfg.type = type; if (o.fmt) { cfg.fmt = o.fmt; applyFormat(); } if (o.speed) cfg.speed = o.speed; if (o.pal) cfg.pal = o.pal; if (o.shape) cfg.shape = o.shape; if (o.size) cfg.size = o.size; restart({ seed: o.seed }); },
     advance: function (sec) { var n = Math.round(sec * 60); for (var i = 0; i < n; i++) frame(1 / 60); },
     info: function () { return { type: world.type, balls: world.balls.length, red: world.redCount, over: world.over, time: world.time, notes: notesPlayed, bounces: world.bounces }; },
-    setReveal: function (v) { cfg.reveal = v; }, setMelody: function (m) { melody = m; durs = null; }
+    search: function (lo, hi) { return searchSeed(lo, hi); }, setReveal: function (v) { cfg.reveal = v; }, setMelody: function (m) { melody = m; durs = null; }
   };
 })();

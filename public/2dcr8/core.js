@@ -189,7 +189,7 @@
   function createWorld(type, o) {
     o = o || {}; var T = TYPES[type]; if (!T) throw new Error('unknown type ' + type);
     var w = { type: type, T: T, rng: mulberry32(o.seed == null ? 1 : o.seed), R: o.R || 320, balls: [], events: [], time: 0, over: null, nextId: 1,
-      cap: o.cap || T.cap, g: T.gravity, nseg: T.nseg, segs: new Uint8Array(T.nseg || 1), redCount: 0, speed: o.speed || 1, bounces: 0 };
+      cap: o.cap || T.cap, g: T.gravity * (o.gm == null ? 1 : o.gm), el: o.el == null ? 1 : o.el, minSp: (o.perp || 0) * 3, nseg: T.nseg, segs: new Uint8Array(T.nseg || 1), redCount: 0, speed: o.speed || 1, bounces: 0 };
     T.setup(w); return w;
   }
 
@@ -199,7 +199,7 @@
     var maxR = 0;
     for (i = 0; i < n; i++) {
       b = balls[i]; b.vy += w.g * dt; b.x += b.vx * dt; b.y += b.vy * dt;
-      var sp = Math.hypot(b.vx, b.vy); if (sp > 900) { b.vx *= 900 / sp; b.vy *= 900 / sp; }
+      var sp = Math.hypot(b.vx, b.vy); if (sp > 900) { b.vx *= 900 / sp; b.vy *= 900 / sp; } else if (w.minSp && sp > 1 && sp < w.minSp) { b.vx *= w.minSp / sp; b.vy *= w.minSp / sp; }
       if (b.r > maxR) maxR = b.r;
     }
     // ball-ball (uniform grid)
@@ -217,7 +217,7 @@
             var d = Math.sqrt(d2), nx = dx / d, ny = dy / d, pen = (rr - d) / 2;
             b.x -= nx * pen; b.y -= ny * pen; c2.x += nx * pen; c2.y += ny * pen;
             var vr = (c2.vx - b.vx) * nx + (c2.vy - b.vy) * ny;
-            if (vr < 0) { var jj = -(1 + 0.92) * vr / 2; b.vx -= jj * nx; b.vy -= jj * ny; c2.vx += jj * nx; c2.vy += jj * ny; }
+            if (vr < 0) { var jj = -(1 + 0.92 * w.el) * vr / 2; b.vx -= jj * nx; b.vy -= jj * ny; c2.vx += jj * nx; c2.vy += jj * ny; }
           }
         }
       }
@@ -229,7 +229,7 @@
         var wx = b.x / dd, wy = b.y / dd; b.x = wx * lim; b.y = wy * lim;
         var vn = b.vx * wx + b.vy * wy;
         if (vn > 0) {
-          b.vx -= 2 * vn * wx; b.vy -= 2 * vn * wy;
+          b.vx -= (1 + w.el) * vn * wx; b.vy -= (1 + w.el) * vn * wy;
           if (vn > 45) {
             var ang = Math.atan2(b.y, b.x), seg = w.nseg ? Math.floor(((ang + Math.PI) / 6.2831853) * w.nseg) % w.nseg : 0, made = T.bounce(w, b, seg, vn) || 0;
             w.bounces++; w.events.push({ t: w.time, ang: ang, seg: seg, hit: w.nseg ? w.segs[seg] : 0, impact: Math.min(1, vn / 500), hue: b.hue, spawned: made, lead: b.lead, x: b.x, y: b.y });

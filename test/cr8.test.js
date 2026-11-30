@@ -42,4 +42,7 @@ for (const type of Object.keys(C.TYPES)) {
 }
 { const nn=[0,1,2,3,5,6].map(x=>({t:x,midi:60})); const d=C.melodyDurs(nn); assert.strictEqual(d.length,6); assert.strictEqual(d[4],1); assert.ok(d[3]===2||d[3]>1.5); const pl=C.createPlayer([72,74],0.5,[2,1]); assert.strictEqual(pl.next(0),72); assert.strictEqual(pl.next(0.9),null); assert.strictEqual(pl.next(1.0),74); assert.strictEqual(pl.next(1.4),null); assert.strictEqual(pl.next(1.5),72); }
 { const mel=[72,74,76,77,79,81,83,84,86,88,89,91,93,95,72,74,76,77,79,81]; const run=(p)=>{const pl=C.createPlayer(mel,0.1); if(p!=null)pl.setReveal(p); let n=0,t=0; for(let s=0;s<400;s++){ if(pl.next(t)!=null)n++; t+=0.05;} return n;}; const lo=run(0),hi=run(1),full=run(null); assert.ok(lo<hi,'reveal sparse<full '+lo+' '+hi); assert.ok(hi>=full*0.9); }
+{ const g0=C.createWorld('redzone',{seed:1}), g2=C.createWorld('redzone',{seed:1,gm:2}), g00=C.createWorld('redzone',{seed:1,gm:0}); assert.strictEqual(g2.g, g0.g*2); assert.strictEqual(g00.g,0);
+  const mk=(el)=>{const w=C.createWorld('multiply',{seed:2,el}); C.advance(w,4); let s=0; w.balls.forEach(b=>s+=Math.hypot(b.vx,b.vy)); return s/w.balls.length;}; assert.ok(mk(0.5)<mk(1),'lower bounciness is slower');
+  const kp=C.createWorld('multiply',{seed:2,el:0.5,perp:60}); C.advance(kp,6); const av=(w)=>w.balls.reduce((s,b)=>s+Math.hypot(b.vx,b.vy),0)/w.balls.length; const nk=C.createWorld('multiply',{seed:2,el:0.5}); C.advance(nk,6); assert.ok(av(kp)>av(nk)+10,'keep moving raises speed '+av(kp)+' vs '+av(nk)); }
 console.log('2dcr8 core ok');
