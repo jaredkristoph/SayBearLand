@@ -159,7 +159,7 @@
   // Steady cadence: a bounce only sounds the next melody note if enough time has passed.
   function createPlayer(melody, minGap) {
     var i = 0, last = -1e9, gap = minGap || 0.11;
-    return { next: function (t) { if (!melody.length || t - last < gap) return null; last = t; var m = melody[i % melody.length]; i++; return m; }, index: function () { return i; } };
+    return { next: function (t) { if (!melody.length || t - last < gap) return null; last = t; var m = melody[i % melody.length]; i++; return m; }, index: function () { return i; }, setGap: function (g) { gap = g; } };
   }
   var ODE = [[64,1],[64,1],[65,1],[67,1],[67,1],[65,1],[64,1],[62,1],[60,1],[60,1],[62,1],[64,1],[64,1.5],[62,.5],[62,2],[64,1],[64,1],[65,1],[67,1],[67,1],[65,1],[64,1],[62,1],[60,1],[60,1],[62,1],[64,1],[62,1.5],[60,.5],[60,2]];
   function demoMelody() { return ODE.map(function (p) { return foldXylo(p[0] + 12); }); }
