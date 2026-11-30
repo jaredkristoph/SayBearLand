@@ -82,7 +82,7 @@
   function clearMeshes() { for (var k in meshes) scene.remove(meshes[k]); meshes = {}; }
 
   // ---------------- the office character ----------------
-  var hero = new T.Group(); scene.add(hero);
+  var hero = new T.Group(); hero.rotation.y = Math.PI; scene.add(hero); // the model faces +z; turn it so the camera sees its back as it runs away
   var mw = new T.Group(), heroMat = new T.MeshStandardMaterial({ color: cfg.color, roughness: 0.32 }), B = {}, boneReady = false;
   hero.add(mw);
   var shadow = new T.Mesh(new T.CircleGeometry(0.8, 24), new T.MeshBasicMaterial({ color: 0, transparent: true, opacity: 0.3 })); shadow.rotation.x = -Math.PI / 2; shadow.position.y = 0.03; scene.add(shadow);
@@ -110,7 +110,7 @@
   function poseHero(s, dt, dead, deadT) {
     var spd = s ? s.speed : 13; phase += dt * (6 + spd * 0.22);
     var sn = Math.sin(phase), air = s && s.y > 0.02, sl = s && s.slide > 0;
-    mw.rotation.set(0, 0, 0); mw.position.set(0, 0, 0);
+    mw.rotation.set(0, 0, 0); mw.position.set(0, 0, 0); mw.scale.set(1, 1, 1);
     if (boneReady) {
       var la = air ? 0.9 : sn * 0.7, ra = air ? -0.3 : -sn * 0.7;
       drive(B.RightUpLeg, la, 0); drive(B.LeftUpLeg, ra, 0);
@@ -120,7 +120,7 @@
       drive(B.Spine, 0.08, 0); drive(B.Head, -0.12, 0);
     }
     var bob = air ? 0 : Math.abs(sn) * 0.08; mw.position.y = bob;
-    if (sl) { mw.rotation.x = -1.25; mw.position.y = 0.1; mw.position.z = 0.2; }
+    if (sl) { mw.rotation.x = 0.5; mw.scale.set(1, 0.6, 1); mw.position.y = 0; }
     if (dead) { mw.rotation.x = Math.min(1.45, deadT * 4.5); mw.position.y = -0.1; }
   }
   function setColor(c) { cfg.color = c; heroMat.color.set(c); save(); [].forEach.call($('cols').children, function (x) { x.classList.toggle('on', +x.dataset.c === c); }); }
