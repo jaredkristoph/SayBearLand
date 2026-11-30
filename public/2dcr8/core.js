@@ -108,6 +108,58 @@
       },
       caption: function (w) { return [['Every bounce ', '#fff'], ['PAINTS', '#ff6bd5'], [' the ring\nuntil it is fully ', '#fff'], ['LIT', '#ffd84d']]; },
       counter: function (w) { return 'Lit: ' + Math.round(100 * w.redCount / w.nseg) + '%  ·  Balls: ' + w.balls.length; }
+    },
+    carillon: {
+      title: 'Carillon', blurb: 'A ring of 12 glowing bells. Every ring of a bell adds a ball.',
+      cap: 300, gravity: 260, nseg: 12, bells: true,
+      setup: function (w) { w.budget = 1; w.flash = []; for (var i = 0; i < 12; i++) { w.segs[i] = 1; w.flash.push(0); } addBall(w, 0, -90, 260, 80, 16, { hue: 30 }); },
+      bounce: function (w, b, seg) {
+        w.flash[seg] = 1; b.hue = seg * 30;
+        if (w.budget >= 1 && w.balls.length < w.cap) { w.budget -= 1; return spawnNear(w, b, 10, seg * 30) ? 1 : 0; } return 0;
+      },
+      tick: function (w, dt) {
+        w.budget = Math.min(5, w.budget + dt * (1.4 + 0.1 * w.balls.length)); for (var i = 0; i < 12; i++) if (w.flash[i] > 0) w.flash[i] = Math.max(0, w.flash[i] - dt * 2.2);
+        var rs = Math.max(0.4, 1 - w.balls.length / (w.cap * 1.4)); w.balls.forEach(function (b) { b.r = b.r0 * rs; }); w.redCount = Math.round(12 * w.balls.length / w.cap);
+        if (w.balls.length >= w.cap && !w.over) { w.capTime = (w.capTime || 0) + dt; if (w.capTime > 3) w.over = 'complete'; }
+      },
+      caption: function (w) { return [['Every ', '#fff'], ['BELL', '#ffd84d'], [' you ring\nadds a ball', '#fff']]; },
+      counter: function (w) { return 'Balls: ' + w.balls.length; }
+    },
+    spinner: {
+      title: 'Spinner Rods', blurb: 'Rods spin in the middle. Every rod hit splits a ball in two.',
+      cap: 420, gravity: 0, nseg: 0,
+      setup: function (w) {
+        w.budget = 1; w.rods = [{ a: 0, len: 0.78, th: 12, spin: 1.1, hue: 20 }, { a: 2.1, len: 0.55, th: 12, spin: -1.5, hue: 140 }, { a: 4.2, len: 0.34, th: 12, spin: 2.2, hue: 260 }];
+        addBall(w, 0, -w.R * 0.8, 240, 20, 16, { hue: 20 }); addBall(w, 0, w.R * 0.8, -240, -20, 12, { hue: 200 }); addBall(w, -w.R * 0.7, 0, 60, 260, 12, { hue: 140 }); addBall(w, w.R * 0.7, 0, -60, -260, 12, { hue: 260 });
+      },
+      bounce: function (w, b, seg, vn, rod) {
+        if (rod && b.cool <= 0 && w.budget >= 1 && w.balls.length < w.cap) { w.budget -= 1; b.cool = 0.25; b.hue = rod.hue; var c = spawnNear(w, b, b.r0, rod.hue); if (c) { c.cool = 0.25; return 1; } }
+        return 0;
+      },
+      tick: function (w, dt) {
+        w.rods.forEach(function (r) { r.a += r.spin * dt; });
+        w.budget = Math.min(5, w.budget + dt * (1.3 + 0.12 * w.balls.length));
+        var rs = Math.max(0.4, 1 - w.balls.length / (w.cap * 1.3)); w.balls.forEach(function (b) { b.r = b.r0 * rs; if (b.cool > 0) b.cool -= dt; });
+        if (w.balls.length >= w.cap && !w.over) { w.capTime = (w.capTime || 0) + dt; if (w.capTime > 3) w.over = 'complete'; }
+      },
+      caption: function (w) { return [['Every ', '#fff'], ['ROD', '#ff9a4d'], [' hit\nSPLITS the ball', '#fff']]; },
+      counter: function (w) { return 'Balls: ' + w.balls.length; }
+    },
+    squeeze: {
+      title: 'Squeeze', blurb: 'Every bounce adds a ball, and the ring shrinks as the crowd grows.',
+      cap: 360, gravity: 0, nseg: 0,
+      setup: function (w) { w.budget = 1; w.R0 = w.R; addBall(w, 0, -50, 300, 200, 20, { hue: 200 }); },
+      bounce: function (w, b) {
+        if (w.budget >= 1 && w.balls.length < w.cap) { w.budget -= 1; return spawnNear(w, b, b.r0, (w.balls.length * 3) % 360) ? 1 : 0; } return 0;
+      },
+      tick: function (w, dt) {
+        w.budget = Math.min(5, w.budget + dt * (1.5 + 0.18 * w.balls.length));
+        var p = Math.min(1, w.balls.length / w.cap); w.R = w.R0 * (1 - 0.5 * p);
+        var rs = Math.max(0.3, 1 - 0.7 * p); w.balls.forEach(function (b) { b.r = b.r0 * rs; });
+        if (w.balls.length >= w.cap && !w.over) { w.capTime = (w.capTime || 0) + dt; if (w.capTime > 3) w.over = 'complete'; }
+      },
+      caption: function (w) { return [['The ring ', '#fff'], ['SHRINKS', '#ff6bd5'], ['\nwith every new ball', '#fff']]; },
+      counter: function (w) { return 'Balls: ' + w.balls.length; }
     }
   };
   function paintSeg(w, s) { s = ((s % w.nseg) + w.nseg) % w.nseg; if (w.segs[s]) return 0; w.segs[s] = 1 + Math.floor(s * 254 / w.nseg); w.redCount++; return 1; }
@@ -182,6 +234,20 @@
             var ang = Math.atan2(b.y, b.x), seg = w.nseg ? Math.floor(((ang + Math.PI) / 6.2831853) * w.nseg) % w.nseg : 0, made = T.bounce(w, b, seg, vn) || 0;
             w.bounces++; w.events.push({ t: w.time, ang: ang, seg: seg, hit: w.nseg ? w.segs[seg] : 0, impact: Math.min(1, vn / 500), hue: b.hue, spawned: made, lead: b.lead, x: b.x, y: b.y });
           }
+        }
+      }
+    }
+    if (w.rods) for (i = 0; i < n; i++) {
+      b = balls[i];
+      for (var ri = 0; ri < w.rods.length; ri++) {
+        var rd = w.rods[ri], ca = Math.cos(rd.a), sa = Math.sin(rd.a), L = rd.len * w.R, tt = Math.max(0, Math.min(L, b.x * ca + b.y * sa)), px = ca * tt, py = sa * tt, ex = b.x - px, ey = b.y - py, ed = Math.hypot(ex, ey), mr = b.r + rd.th / 2;
+        if (ed >= mr) continue;
+        var qx, qy; if (ed < 1e-6) { qx = -sa; qy = ca; } else { qx = ex / ed; qy = ey / ed; }
+        b.x = px + qx * mr; b.y = py + qy * mr;
+        var rvx = -rd.spin * py, rvy = rd.spin * px, vn2 = (b.vx - rvx) * qx + (b.vy - rvy) * qy;
+        if (vn2 < 0) {
+          b.vx -= 1.9 * vn2 * qx; b.vy -= 1.9 * vn2 * qy;
+          if (-vn2 > 45) { var made2 = T.bounce(w, b, -1, -vn2, rd) || 0; w.bounces++; w.events.push({ t: w.time, ang: Math.atan2(qy, qx), seg: 0, hit: 0, impact: Math.min(1, -vn2 / 500), hue: rd.hue, spawned: made2, lead: false, x: b.x, y: b.y }); }
         }
       }
     }
