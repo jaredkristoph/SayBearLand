@@ -274,16 +274,16 @@
   function demoDurs() { return ODE.map(function (p) { return p[1]; }); }
   // Steady cadence: a bounce only sounds the next melody note if enough time has passed.
   function createPlayer(melody, minGap, durs) {
-    var i = 0, last = -1e9, gap = minGap || 0.11, need = gap, dens = 1, gm = 1, lo = 0, hi = melody.length, free = false;
+    var i = 0, last = -1e9, gap = minGap || 0.11, need = gap, dens = 1, gm = 1, lo = 0, hi = melody.length, free = false, cur = null;
     function hash(k) { return (((k + 1) * 2654435761) >>> 0) % 1000 / 1000; }
     return {
       next: function (t) {
         if (!melody.length || (!free && t - last < need)) return null;
-        last = t; var k = lo + (i % Math.max(1, hi - lo)), m = melody[k]; need = gap * gm * (durs && durs[k] ? durs[k] : 1); i++;
+        last = t; var k = lo + (i % Math.max(1, hi - lo)), m = melody[k]; need = gap * gm * (durs && durs[k] ? durs[k] : 1); i++; cur = m;
         if (dens < 1 && hash(i) >= dens && i > 1) return null; // silent step: time passes, tune thins out
         return m;
       },
-      index: function () { return lo + (i % Math.max(1, hi - lo)); }, skip: function (n) { i += n; }, setRange: function (a, b) { lo = Math.max(0, Math.min(melody.length - 1, a | 0)); hi = Math.max(lo + 1, Math.min(melody.length, b | 0)); i = 0; }, setGap: function (g) { gap = g; }, setFree: function (f) { free = !!f; },
+      index: function () { return lo + (i % Math.max(1, hi - lo)); }, skip: function (n) { i += n; }, setRange: function (a, b) { lo = Math.max(0, Math.min(melody.length - 1, a | 0)); hi = Math.max(lo + 1, Math.min(melody.length, b | 0)); i = 0; }, setGap: function (g) { gap = g; }, setFree: function (f) { free = !!f; }, current: function () { return cur; },
       setReveal: function (p) { p = Math.max(0, Math.min(1, p)); dens = 0.3 + 0.7 * p; gm = 1.6 - 0.6 * p; }, // p: 0 sparse+slow .. 1 full tune
       clearReveal: function () { dens = 1; gm = 1; }
     };
