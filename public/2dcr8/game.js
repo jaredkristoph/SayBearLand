@@ -103,6 +103,27 @@
   var MODETIP = { classic: 'Plays once and finishes.', loop: 'When it finishes, a new sim starts by itself, forever. Good for long relaxing videos.', destroy: 'At the end the ring shatters and every ball falls away.' };
   function syncMode() { [].forEach.call(document.querySelectorAll('#mode button'), function (x) { x.classList.toggle('on', x.dataset.m === cfg.mode); }); $('modeTip').textContent = MODETIP[cfg.mode]; }
   [].forEach.call(document.querySelectorAll('#mode button'), function (b) { b.onclick = function () { cfg.mode = b.dataset.m; syncMode(); save(); }; }); syncMode();
+  // ---------- surprise me ----------
+  var INSTS = ['xylo', 'marimba', 'musicbox', 'piano', 'harp', 'bell', 'synth'], INAME = { xylo: 'Xylophone', marimba: 'Marimba', musicbox: 'Music box', piano: 'Soft piano', harp: 'Harp pluck', bell: 'Glass bell', synth: '8-bit synth' };
+  function pick(a) { return a[Math.floor(Math.random() * a.length)]; }
+  function refreshUI() {
+    [].forEach.call(typesEl.children, function (x) { x.classList.toggle('on', x.dataset.t === cfg.type); });
+    [].forEach.call(document.querySelectorAll('#spd button'), function (x) { x.classList.toggle('on', +x.dataset.s === cfg.speed); });
+    [].forEach.call(document.querySelectorAll('#oct button'), function (x) { x.classList.toggle('on', +x.dataset.o === cfg.oct); });
+    $('inst').value = cfg.inst; $('echo').value = Math.round(cfg.echo * 100); $('reveal').checked = cfg.reveal; $('gm').value = Math.round(cfg.gm * 100); $('el').value = Math.round(cfg.el * 100); $('pd').value = cfg.perp;
+    syncStyle(); syncMode(); physUI();
+  }
+  function surprise(keepRunning) {
+    cfg.type = pick(Object.keys(C.TYPES)); cfg.pal = pick(Object.keys(PALS)); cfg.cBall = cfg.cRing = cfg.cBg = null;
+    cfg.shape = pick(['circle', 'circle', 'circle', 'star', 'heart', 'square', 'tri']); cfg.size = pick([0.9, 1, 1, 1.2]);
+    cfg.inst = pick(INSTS); cfg.oct = pick([0, 0, 1, -1]); cfg.echo = pick([0.25, 0.35, 0.5]);
+    cfg.speed = pick([0.35, 0.5, 0.5, 0.85]); cfg.reveal = Math.random() < 0.25;
+    cfg.gm = pick([0.6, 0.8, 1, 1, 1.3]); cfg.el = pick([0.9, 0.95, 1, 1]); cfg.perp = pick([0, 0, 20]); cfg.seed = null;
+    refreshUI(); save(); initAudio(); restart();
+    status('🎲 ' + C.TYPES[cfg.type].title + ' · ' + cfg.pal + ' · ' + cfg.shape + ' · ' + INAME[cfg.inst] + (cfg.reveal ? ' · reveal' : ''));
+  }
+  $('surprise').onclick = function () { surprise(); };
+  $('auto').onchange = function () { cfg.auto = this.checked; };
   function applyFormat() { var f = FORMATS[cfg.fmt]; cv.width = f.W; cv.height = f.H; layoutFor(); }
 
   // ---------- physics + length search ----------
@@ -209,7 +230,7 @@
         if (cfg.mode === 'destroy') { w.open = true; w.g = Math.max(w.g, 520); for (var q = 0; q < 70; q++) { var qa = Math.random() * 6.2832; parts.push({ x: Math.cos(qa) * w.R, y: Math.sin(qa) * w.R, vx: Math.cos(qa) * (80 + Math.random() * 220), vy: Math.sin(qa) * (80 + Math.random() * 220) - 60, life: 1.2 + Math.random(), hue: (qa / 6.2832) * 360 }); } }
         if (recording && cfg.mode !== 'loop') setTimeout(stopRec, cfg.mode === 'destroy' ? 4200 : 2800);
       }
-      if (cfg.mode === 'loop' && w.time - doneAt > 2.2) { restart(); return; }
+      if (cfg.mode === 'loop' && w.time - doneAt > 2.2) { if (cfg.auto) surprise(true); else restart(); return; }
     }
     consume(w);
     for (var i = parts.length - 1; i >= 0; i--) { var p = parts[i]; p.life -= dt; p.x += p.vx * dt; p.y += p.vy * dt; p.vy += 200 * dt; if (p.life <= 0) parts.splice(i, 1); }
@@ -293,6 +314,6 @@
     start: function (type, o) { o = o || {}; cfg.type = type; if (o.fmt) { cfg.fmt = o.fmt; applyFormat(); } if (o.speed) cfg.speed = o.speed; if (o.mode) cfg.mode = o.mode; if (o.pal) cfg.pal = o.pal; if (o.shape) cfg.shape = o.shape; if (o.size) cfg.size = o.size; restart({ seed: o.seed }); },
     advance: function (sec) { var n = Math.round(sec * 60); for (var i = 0; i < n; i++) frame(1 / 60); },
     info: function () { return { type: world.type, balls: world.balls.length, red: world.redCount, over: world.over, open: !!world.open, time: world.time, notes: notesPlayed, bounces: world.bounces }; },
-    search: function (lo, hi) { return searchSeed(lo, hi); }, setReveal: function (v) { cfg.reveal = v; }, setMelody: function (m) { melody = m; durs = null; }
+    search: function (lo, hi) { return searchSeed(lo, hi); }, surprise: function () { surprise(); }, setReveal: function (v) { cfg.reveal = v; }, setMelody: function (m) { melody = m; durs = null; }
   };
 })();
