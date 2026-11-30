@@ -58,7 +58,7 @@ th{color:var(--dim);font-weight:500}
 #rcv{width:100%;height:150px;display:block;border-radius:12px;background:radial-gradient(ellipse at 50% 60%,#14224a,#060914)}
 kbd{font:inherit;font-size:12px;border:1px solid var(--line);border-radius:6px;padding:0 6px;color:var(--dim)}
 @media (max-width:520px){.panel{padding:18px 16px}#lake{font-size:13px}.chip{display:block;width:max-content;margin:2px 0 0}}
-body.nohud #lake,body.nohud .tb:not(#bHud),body.nohud #bar,body.nohud #toast,body.nohud #joy,body.nohud #bSmoke{display:none!important}body.nohud #bHud{opacity:.35}body.nohud #bHud:hover,body.nohud #bHud:focus-visible{opacity:1}
+body.nohud #lake,body.nohud .tb:not(#bHud):not(#bRec),body.nohud #bar,body.nohud #toast,body.nohud #joy,body.nohud #bSmoke{display:none!important}body.nohud #bHud{opacity:.35}body.nohud #bHud:hover,body.nohud #bHud:focus-visible{opacity:1}
 @media (prefers-reduced-motion:reduce){#toast{transition:none}}
 </style>
 </head>
@@ -72,6 +72,8 @@ body.nohud #lake,body.nohud .tb:not(#bHud),body.nohud #bar,body.nohud #toast,bod
   <button class="tb" id="bVan" type="button" aria-pressed="false">Van Gogh off</button>
   <button class="tb" id="bGlass" type="button" aria-pressed="false">Glass off</button>
   <button class="tb" id="mute" type="button" aria-pressed="false">Sound on</button>
+  <button class="tb" id="bRec" type="button" title="Record a vertical 9:16 video for TikTok (V)">● Record</button>
+  <button class="tb" id="bSave" type="button" hidden>Save video</button>
 </header>
 <div id="toast" role="status"></div>
 <section id="bar" hidden>
@@ -974,7 +976,27 @@ function frame(){
     camStep(dt,time);if(rain&&rain.visible){}
     if(S.state==='play')updateAct();netPose(performance.now());
   }catch(e){console.error('frame',e);if(!S.errShown){S.errShown=true;try{toast('Error: '+(e&&e.message||e),8000)}catch(x){}}}
-  renderWorld(time)}
+  renderWorld(time);recDraw()}
+
+/* ---------- TikTok recording: 9:16, centre-cropped, with sound; the HUD hides while recording ---------- */
+var rec={mr:null,cv:null,g:null,blob:null,ext:'webm',t0:0,tm:null,hud:false,dest:null};
+function recMime(){var c=['video/mp4;codecs=avc1.42E01E,mp4a.40.2','video/mp4','video/webm;codecs=vp9,opus','video/webm;codecs=vp8,opus','video/webm'];for(var i=0;i<c.length;i++){try{if(window.MediaRecorder&&MediaRecorder.isTypeSupported(c[i]))return c[i]}catch(e){}}return ''}
+function recDraw(){if(!rec.mr)return;var W=rec.cv.width,H=rec.cv.height,sw=cv.width,sh=cv.height,k=Math.max(W/sw,H/sh),dw=sw*k,dh=sh*k;rec.g.drawImage(cv,(W-dw)/2,(H-dh)/2,dw,dh)}
+function recStop(){clearInterval(rec.tm);if(rec.mr&&rec.mr.state!=='inactive')rec.mr.stop()}
+function recStart(){
+  if(!window.MediaRecorder){toast('This browser cannot record video. Try Chrome or Safari 14.1+.',5000);return}
+  ac();rec.cv=rec.cv||document.createElement('canvas');rec.cv.width=720;rec.cv.height=1280;rec.g=rec.cv.getContext('2d');rec.g.fillStyle='#000';rec.g.fillRect(0,0,720,1280);
+  var st=rec.cv.captureStream(30);
+  if(AC&&master){try{if(!rec.dest){rec.dest=AC.createMediaStreamDestination();master.connect(rec.dest)}rec.dest.stream.getAudioTracks().forEach(function(a){st.addTrack(a)})}catch(e){}}
+  var mime=recMime(),chunks=[],mr;
+  try{mr=new MediaRecorder(st,mime?{mimeType:mime,videoBitsPerSecond:8000000}:{})}catch(e){toast('Recording is not available here.',4000);return}
+  rec.ext=/mp4/.test(mr.mimeType)?'mp4':'webm';mr.ondataavailable=function(e){if(e.data&&e.data.size)chunks.push(e.data)};
+  mr.onstop=function(){rec.mr=null;clearInterval(rec.tm);rec.blob=new Blob(chunks,{type:mr.mimeType||'video/webm'});$('bRec').textContent='● Record';$('bSave').hidden=false;if(rec.hud&&document.body.classList.contains('nohud'))$('bHud').click();toast('Video ready ('+(rec.blob.size>1e6?(rec.blob.size/1e6).toFixed(1)+' MB':Math.round(rec.blob.size/1e3)+' KB')+'). Tap Save video.',6000)};
+  rec.mr=mr;rec.hud=!document.body.classList.contains('nohud');if(rec.hud)$('bHud').click();$('bSave').hidden=true;rec.blob=null;mr.start(250);rec.t0=performance.now();
+  rec.tm=setInterval(function(){var s=Math.floor((performance.now()-rec.t0)/1000);$('bRec').textContent='■ '+Math.floor(s/60)+':'+('0'+s%60).slice(-2);if(s>=180)recStop()},500);$('bRec').textContent='■ 0:00'}
+$('bRec').addEventListener('click',function(e){if(rec.mr)recStop();else recStart();if(e.detail>0)this.blur()});
+$('bSave').addEventListener('click',function(){if(!rec.blob)return;var a=document.createElement('a');a.href=URL.createObjectURL(rec.blob);a.download='nightfloat.'+rec.ext;document.body.appendChild(a);a.click();setTimeout(function(){URL.revokeObjectURL(a.href);a.remove()},2000)});
+addEventListener('keydown',function(e){if(e.code==='KeyV'&&!/INPUT|TEXTAREA|SELECT/.test((e.target||{}).tagName||'')&&!e.ctrlKey&&!e.metaKey)$('bRec').click()});
 
 muteUI();glassUI();
 applyLake(NF.dailySeed());
