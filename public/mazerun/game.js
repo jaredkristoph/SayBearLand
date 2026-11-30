@@ -1,0 +1,278 @@
+(function () {
+  'use strict';
+  var T = THREE, C = window.MrCore, TEST = /[?&]test=1/.test(location.search);
+  var $ = function (id) { return document.getElementById(id); };
+  var W = 720, H = 1280, cv = $('cv'), g = cv.getContext('2d');
+  var COLORS = [0x7aa2ff, 0xff7aa2, 0x7affb0, 0xffd166, 0xc08bff, 0xff9a4d, 0x5de6ff, 0xe8e8e8];
+  var cfg = { color: COLORS[0], vol: 0.8, music: true, auto: false, len: 0 };
+  try { var sv = JSON.parse(localStorage.getItem('mazerun') || '{}'); if (sv.color != null) cfg.color = sv.color; if (sv.best) cfg.best = sv.best; } catch (e) {}
+  cfg.best = cfg.best || 0;
+  function save() { try { localStorage.setItem('mazerun', JSON.stringify({ color: cfg.color, best: cfg.best })); } catch (e) {} }
+
+  // ---------------- three.js scene ----------------
+  var renderer = new T.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+  renderer.setPixelRatio(1); renderer.setSize(W, H, false);
+  var scene = new T.Scene(), FOG = 0xa9b9ad; scene.background = new T.Color(FOG); scene.fog = new T.Fog(FOG, 22, 92);
+  var cam = new T.PerspectiveCamera(76, W / H, 0.1, 160);
+  scene.add(new T.HemisphereLight(0xeef6e6, 0x4a5546, 0.95));
+  var sun = new T.DirectionalLight(0xfff2d0, 0.9); sun.position.set(-4, 10, 6); scene.add(sun);
+
+  function canvasTex(w, h, draw, rx, ry) { var c = document.createElement('canvas'); c.width = w; c.height = h; draw(c.getContext('2d'), w, h); var t = new T.CanvasTexture(c); t.wrapS = t.wrapT = T.RepeatWrapping; t.repeat.set(rx || 1, ry || 1); t.anisotropy = 4; return t; }
+  function rnd(a, b) { return a + Math.random() * (b - a); }
+  var stoneTex = canvasTex(256, 256, function (x, w, h) {
+    x.fillStyle = '#6c7667'; x.fillRect(0, 0, w, h);
+    for (var r = 0; r < 4; r++) for (var c = 0; c < 2; c++) { var ox = (r % 2) * 64, bx = c * 128 - ox, by = r * 64; x.fillStyle = 'hsl(' + rnd(85, 120) + ',' + rnd(8, 18) + '%,' + rnd(36, 50) + '%)'; x.fillRect(bx + 3, by + 3, 122, 58); }
+    for (var i = 0; i < 26; i++) { x.fillStyle = 'rgba(' + (60 + rnd(0, 30)) + ',' + (110 + rnd(0, 50)) + ',50,' + rnd(.12, .35) + ')'; x.beginPath(); x.arc(rnd(0, w), rnd(0, h), rnd(6, 26), 0, 6.3); x.fill(); }
+    x.strokeStyle = 'rgba(20,28,20,.55)'; x.lineWidth = 3; for (var k = 0; k <= 4; k++) { x.beginPath(); x.moveTo(0, k * 64); x.lineTo(w, k * 64); x.stroke(); }
+  }, 2, 2);
+  var floorTex = canvasTex(256, 256, function (x, w, h) {
+    x.fillStyle = '#7b8374'; x.fillRect(0, 0, w, h);
+    for (var i = 0; i < 6; i++) { x.fillStyle = 'hsl(' + rnd(70, 110) + ',' + rnd(6, 14) + '%,' + rnd(44, 58) + '%)'; var sx = (i % 2) * 128, sy = Math.floor(i / 2) * 85; x.fillRect(sx + 4, sy + 4, 120, 77); }
+    for (i = 0; i < 18; i++) { x.strokeStyle = 'rgba(30,36,28,' + rnd(.2, .5) + ')'; x.lineWidth = rnd(1, 2.5); x.beginPath(); var px = rnd(0, w), py = rnd(0, h); x.moveTo(px, py); for (var j = 0; j < 4; j++) { px += rnd(-26, 26); py += rnd(-26, 26); x.lineTo(px, py); } x.stroke(); }
+    for (i = 0; i < 14; i++) { x.fillStyle = 'rgba(70,130,50,' + rnd(.1, .3) + ')'; x.beginPath(); x.arc(rnd(0, w), rnd(0, h), rnd(5, 18), 0, 6.3); x.fill(); }
+  }, 1.6, 2.4);
+  var mossTex = canvasTex(128, 128, function (x, w, h) { x.clearRect(0, 0, w, h); for (var i = 0; i < 60; i++) { x.fillStyle = 'hsla(' + rnd(80, 125) + ',60%,' + rnd(22, 38) + '%,' + rnd(.5, .95) + ')'; x.beginPath(); x.ellipse(rnd(0, w), rnd(0, h * 0.8), rnd(2, 9), rnd(8, 30), rnd(-.4, .4), 0, 6.3); x.fill(); } }, 1, 1);
+  var wallMat = new T.MeshStandardMaterial({ map: stoneTex, roughness: 0.95, color: 0xd5dccf });
+  var floorMat = new T.MeshStandardMaterial({ map: floorTex, roughness: 0.9 });
+  var ivyMat = new T.MeshStandardMaterial({ map: mossTex, transparent: true, roughness: 1, side: T.DoubleSide, depthWrite: false });
+  var blockMat = new T.MeshStandardMaterial({ map: stoneTex, roughness: 0.9, color: 0xb9c4b0 });
+  var darkMat = new T.MeshStandardMaterial({ color: 0x4a3d2c, roughness: 0.8 });
+  var beamMat = new T.MeshStandardMaterial({ color: 0x7a5530, roughness: 0.75 });
+  var coinMat = new T.MeshStandardMaterial({ color: 0xffd21f, emissive: 0xc58a00, emissiveIntensity: 0.65, metalness: 0.5, roughness: 0.3 });
+  var LX = C.LANE_X, CL = 12, NCH = 16;
+
+  // corridor chunks, recycled as the runner moves forward
+  var chunks = [], wallGeo = new T.BoxGeometry(1.6, 10, CL), floorGeo = new T.PlaneGeometry(9, CL), ivyGeo = new T.PlaneGeometry(CL * 0.8, 6), pillarGeo = new T.BoxGeometry(1.2, 10.6, 1.2);
+  for (var ci = 0; ci < NCH; ci++) {
+    var ch = new T.Group(), fl = new T.Mesh(floorGeo, floorMat); fl.rotation.x = -Math.PI / 2; ch.add(fl);
+    var lw = new T.Mesh(wallGeo, wallMat); lw.position.set(-4.85, 5, 0); ch.add(lw); var rw = new T.Mesh(wallGeo, wallMat); rw.position.set(4.85, 5, 0); ch.add(rw);
+    var iv1 = new T.Mesh(ivyGeo, ivyMat); iv1.rotation.y = Math.PI / 2; iv1.position.set(-4.02, 4, 0); ch.add(iv1);
+    var iv2 = new T.Mesh(ivyGeo, ivyMat); iv2.rotation.y = -Math.PI / 2; iv2.position.set(4.02, 4, 0); ch.add(iv2);
+    var pl = new T.Mesh(pillarGeo, wallMat); pl.position.set(-4.4, 5, -CL / 2); ch.add(pl); var pr = new T.Mesh(pillarGeo, wallMat); pr.position.set(4.4, 5, -CL / 2); ch.add(pr);
+    ch.userData = { iv1: iv1, iv2: iv2, k: -99 }; scene.add(ch); chunks.push(ch);
+  }
+  function layChunks(dist) {
+    var first = Math.floor(dist / CL) - 2;
+    for (var i = 0; i < NCH; i++) {
+      var k = first + i, ch = chunks[((k % NCH) + NCH) % NCH];
+      if (ch.userData.k !== k) { ch.userData.k = k; ch.userData.iv1.visible = Math.random() < 0.7; ch.userData.iv2.visible = Math.random() < 0.7; ch.userData.iv1.scale.y = rnd(0.6, 1.2); ch.userData.iv2.scale.y = rnd(0.6, 1.2); }
+      ch.position.z = -(k * CL + CL / 2);
+    }
+  }
+  // distant red glow like the reference
+  var glow = new T.Mesh(new T.PlaneGeometry(14, 10), new T.MeshBasicMaterial({ color: 0xd94a3a, transparent: true, opacity: 0.55, fog: false })); scene.add(glow);
+
+  // obstacles and coins (meshes follow the core's lists)
+  var meshes = {};
+  function buildObstacle(o) {
+    var gr = new T.Group(), x = LX[o.lane];
+    if (o.kind === 'block') { var b = new T.Mesh(new T.BoxGeometry(2.0, 2.5, 1.6), blockMat); b.position.y = 1.25; gr.add(b); var cap = new T.Mesh(new T.BoxGeometry(2.1, 0.18, 1.7), wallMat); cap.position.y = 2.55; gr.add(cap); var ivy = new T.Mesh(new T.PlaneGeometry(2, 1.6), ivyMat); ivy.position.set(0, 1.3, 0.82); gr.add(ivy); }
+    else if (o.kind === 'low') { var l = new T.Mesh(new T.BoxGeometry(2.0, 0.85, 0.8), blockMat); l.position.y = 0.425; gr.add(l); var tp = new T.Mesh(new T.BoxGeometry(2.1, 0.1, 0.9), wallMat); tp.position.y = 0.9; gr.add(tp); }
+    else { var bm = new T.Mesh(new T.BoxGeometry(2.4, 0.55, 0.55), beamMat); bm.position.y = 1.7; gr.add(bm); [-1, 1].forEach(function (sx) { var po = new T.Mesh(new T.BoxGeometry(0.3, 2.6, 0.3), darkMat); po.position.set(sx * 1.05, 1.3, 0); gr.add(po); }); var sp = new T.Mesh(new T.BoxGeometry(2.45, 0.08, 0.6), new T.MeshBasicMaterial({ color: 0xd94a3a })); sp.position.y = 1.42; gr.add(sp); }
+    gr.position.set(x, 0, -(o.d + o.len / 2)); return gr;
+  }
+  var coinGeo = new T.CylinderGeometry(0.42, 0.42, 0.1, 22); coinGeo.rotateX(Math.PI / 2);
+  function buildCoin(c) { var m = new T.Mesh(coinGeo, coinMat); m.position.set(LX[c.lane], c.y, -c.d); return m; }
+  function syncMeshes(s, t) {
+    var seen = {}, i, o, c, m;
+    for (i = 0; i < s.obstacles.length; i++) { o = s.obstacles[i]; seen['o' + o.id] = 1; m = meshes['o' + o.id]; if (!m) { m = buildObstacle(o); meshes['o' + o.id] = m; scene.add(m); } m.visible = o.d + o.len > s.dist - 1.2; }
+    for (i = 0; i < s.coins.length; i++) { c = s.coins[i]; seen['c' + c.id] = 1; m = meshes['c' + c.id]; if (!m) { m = buildCoin(c); meshes['c' + c.id] = m; scene.add(m); } m.visible = !c.got && c.d > s.dist - 1.2; m.rotation.y = t * 3 + c.d; }
+    for (var k in meshes) if (!seen[k]) { scene.remove(meshes[k]); delete meshes[k]; }
+  }
+  function clearMeshes() { for (var k in meshes) scene.remove(meshes[k]); meshes = {}; }
+
+  // ---------------- the office character ----------------
+  var hero = new T.Group(); scene.add(hero);
+  var mw = new T.Group(), heroMat = new T.MeshStandardMaterial({ color: cfg.color, roughness: 0.32 }), B = {}, boneReady = false;
+  hero.add(mw);
+  var shadow = new T.Mesh(new T.CircleGeometry(0.8, 24), new T.MeshBasicMaterial({ color: 0, transparent: true, opacity: 0.3 })); shadow.rotation.x = -Math.PI / 2; shadow.position.y = 0.03; scene.add(shadow);
+  // placeholder jelly (shown until the model loads)
+  var ph = new T.Group(); (function () { var b = new T.Mesh(new T.CylinderGeometry(0.55, 0.62, 1.5, 24), heroMat); b.position.y = 1.1; ph.add(b); var h = new T.Mesh(new T.SphereGeometry(0.6, 24, 18), heroMat); h.position.y = 2.2; ph.add(h); [-0.25, 0.25].forEach(function (x) { var e = new T.Mesh(new T.SphereGeometry(0.12, 12, 10), new T.MeshBasicMaterial({ color: 0xffffff })); e.position.set(x, 2.3, 0.5); ph.add(e); }); })();
+  mw.add(ph);
+  function drive(b, rx, rz, ry) { if (!b) return; var D = new T.Quaternion().setFromEuler(new T.Euler(rx, ry || 0, rz, 'XYZ')); b.quaternion.copy(b.userData.qpi).multiply(D).multiply(b.userData.qp).multiply(b.userData.q0); }
+  try {
+    new T.GLTFLoader().load('../models/beast.glb', function (gl) {
+      gl.scene.updateMatrixWorld(true); var box = new T.Box3().setFromObject(gl.scene), hp = new T.Vector3();
+      gl.scene.traverse(function (o) { if (o.isBone && /Hips$/.test(o.name)) o.getWorldPosition(hp); });
+      var eyeTex = null;
+      try { var mm = null; gl.scene.traverse(function (o) { if (o.isSkinnedMesh && o.material.map) mm = o.material.map; });
+        if (mm && mm.image) { var im = mm.image, c2 = document.createElement('canvas'); c2.width = im.width; c2.height = im.height; var cx2 = c2.getContext('2d'); cx2.drawImage(im, 0, 0); var d = cx2.getImageData(0, 0, c2.width, c2.height), px = d.data; for (var q = 0; q < px.length; q += 4) { var m2 = Math.max(0, Math.min(1, (px[q] - 40) / 90)) * 255; px[q] = px[q + 1] = px[q + 2] = m2; px[q + 3] = 255; } cx2.putImageData(d, 0, 0); eyeTex = new T.CanvasTexture(c2); eyeTex.flipY = mm.flipY; eyeTex.wrapS = mm.wrapS; eyeTex.wrapT = mm.wrapT; } } catch (e) {}
+      var cl = T.SkeletonUtils.clone(gl.scene), holder = new T.Group(); cl.position.set(-hp.x, -box.min.y, -hp.z); holder.add(cl); holder.scale.setScalar(1.6);
+      var bmat = heroMat.clone(); bmat.skinning = true; bmat.map = null; if (eyeTex) { bmat.emissive.set(0xffffff); bmat.emissiveMap = eyeTex; bmat.emissiveIntensity = 1.2; }
+      holder.updateMatrixWorld(true);
+      cl.traverse(function (o) { if (o.isBone) B[o.name.replace('mixamorig', '')] = o; if (o.isSkinnedMesh) { o.material = bmat; o.frustumCulled = false; } });
+      var q0 = new T.Quaternion(); Object.keys(B).forEach(function (k) { var b = B[k]; b.userData.q0 = b.quaternion.clone(); b.parent.getWorldQuaternion(q0); b.userData.qp = q0.clone(); b.userData.qpi = q0.clone().invert(); });
+      heroMat = bmat; bmat.color.set(cfg.color); mw.remove(ph); mw.add(holder); boneReady = true; model.ready = true;
+    });
+  } catch (e) {}
+  var model = { ready: false };
+  var phase = 0;
+  function poseHero(s, dt, dead, deadT) {
+    var spd = s ? s.speed : 13; phase += dt * (6 + spd * 0.22);
+    var sn = Math.sin(phase), air = s && s.y > 0.02, sl = s && s.slide > 0;
+    mw.rotation.set(0, 0, 0); mw.position.set(0, 0, 0);
+    if (boneReady) {
+      var la = air ? 0.9 : sn * 0.7, ra = air ? -0.3 : -sn * 0.7;
+      drive(B.RightUpLeg, la, 0); drive(B.LeftUpLeg, ra, 0);
+      drive(B.RightLeg, air ? 1.3 : 0.1 + Math.max(0, -sn) * 0.95, 0); drive(B.LeftLeg, air ? 0.3 : 0.1 + Math.max(0, sn) * 0.95, 0);
+      if (air) { drive(B.RightArm, -2.4, 1.0); drive(B.LeftArm, -2.4, -1.0); drive(B.RightForeArm, -0.3, 0); drive(B.LeftForeArm, -0.3, 0); }
+      else { drive(B.RightArm, -sn * 1.0, 1.4); drive(B.LeftArm, sn * 1.0, -1.4); drive(B.RightForeArm, -1.15, 0); drive(B.LeftForeArm, -1.15, 0); }
+      drive(B.Spine, 0.08, 0); drive(B.Head, -0.12, 0);
+    }
+    var bob = air ? 0 : Math.abs(sn) * 0.08; mw.position.y = bob;
+    if (sl) { mw.rotation.x = -1.25; mw.position.y = 0.1; mw.position.z = 0.2; }
+    if (dead) { mw.rotation.x = Math.min(1.45, deadT * 4.5); mw.position.y = -0.1; }
+  }
+  function setColor(c) { cfg.color = c; heroMat.color.set(c); save(); [].forEach.call($('cols').children, function (x) { x.classList.toggle('on', +x.dataset.c === c); }); }
+  COLORS.forEach(function (c) { var b = document.createElement('button'); b.className = 'sw'; b.dataset.c = c; b.style.background = '#' + ('000000' + c.toString(16)).slice(-6); b.onclick = function () { setColor(c); }; $('cols').appendChild(b); });
+  // use the colour from the player's office account when signed in
+  try { fetch('/api/me', { credentials: 'same-origin' }).then(function (r) { return r.ok ? r.json() : null; }).then(function (j) { if (j && j.user && typeof j.user.color === 'number') setColor(j.user.color); }).catch(function () {}); } catch (e) {}
+  setColor(cfg.color);
+
+  // ---------------- audio ----------------
+  var ctx = null, master = null, dest = null, noise = null, musicOn = false, nextBeat = 0, beatN = 0, coinStep = 0, lastCoin = -9, stepT = 0;
+  function initAudio() {
+    if (TEST || ctx) return;
+    try {
+      ctx = new (window.AudioContext || window.webkitAudioContext)(); master = ctx.createGain(); master.gain.value = cfg.vol;
+      var comp = ctx.createDynamicsCompressor(); master.connect(comp); comp.connect(ctx.destination); dest = ctx.createMediaStreamDestination(); comp.connect(dest);
+      noise = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate); var d = noise.getChannelData(0); for (var i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    } catch (e) { ctx = null; }
+  }
+  function tone(f, t, dur, vol, type, f2) { var o = ctx.createOscillator(), gn = ctx.createGain(); o.type = type || 'sine'; o.frequency.setValueAtTime(f, t); if (f2) o.frequency.exponentialRampToValueAtTime(f2, t + dur); gn.gain.setValueAtTime(0.0001, t); gn.gain.exponentialRampToValueAtTime(vol, t + 0.008); gn.gain.exponentialRampToValueAtTime(0.0001, t + dur); o.connect(gn); gn.connect(master); o.start(t); o.stop(t + dur + 0.02); }
+  function puff(t, dur, vol, f0, f1) { var s = ctx.createBufferSource(), fl = ctx.createBiquadFilter(), gn = ctx.createGain(); s.buffer = noise; fl.type = 'bandpass'; fl.Q.value = 0.9; fl.frequency.setValueAtTime(f0, t); fl.frequency.exponentialRampToValueAtTime(f1, t + dur); gn.gain.setValueAtTime(vol, t); gn.gain.exponentialRampToValueAtTime(0.0001, t + dur); s.connect(fl); fl.connect(gn); gn.connect(master); s.start(t); s.stop(t + dur + 0.02); }
+  var PENT = [72, 74, 76, 79, 81, 84, 86, 88, 91, 93];
+  function sfx(ev, now) {
+    if (!ctx) return; var t = ctx.currentTime + 0.003;
+    if (ev.t === 'coin') { if (now - lastCoin > 1.1) coinStep = 0; lastCoin = now; var m = PENT[Math.min(coinStep, PENT.length - 1)], f = 440 * Math.pow(2, (m - 69) / 12); coinStep++; tone(f, t, 0.35, 0.22, 'sine'); tone(f * 2.76, t, 0.12, 0.05, 'sine'); }
+    else if (ev.t === 'jump') { puff(t, 0.22, 0.16, 500, 1800); tone(220, t, 0.18, 0.1, 'triangle', 420); }
+    else if (ev.t === 'slide') puff(t, 0.4, 0.2, 2200, 400);
+    else if (ev.t === 'lane') puff(t, 0.12, 0.08, 900, 500);
+    else if (ev.t === 'land') { tone(90, t, 0.14, 0.22, 'sine', 50); }
+    else if (ev.t === 'crash') { puff(t, 0.5, 0.5, 600, 90); tone(160, t, 0.6, 0.35, 'sawtooth', 40); }
+  }
+  function steps(s, dt) { if (!ctx || s.dead || s.y > 0.02 || s.slide > 0) return; stepT -= dt; if (stepT <= 0) { stepT = 0.27 * 13 / s.speed + 0.05; var t = ctx.currentTime; tone(78, t, 0.09, 0.14, 'sine', 55); puff(t, 0.05, 0.06, 2400, 1400); } }
+  var BASS = [48, 48, 55, 48, 50, 50, 57, 50], ARP = [72, 79, 76, 79, 74, 81, 77, 81];
+  function music(s) {
+    if (!ctx || !cfg.music || !s || s.dead) { musicOn = false; return; }
+    if (!musicOn) { musicOn = true; nextBeat = ctx.currentTime + 0.1; beatN = 0; }
+    var spb = 0.5 * 13 / (13 + (s.speed - 13) * 0.5) * 0.5; // eighth-note length, quickens a little with speed
+    while (nextBeat < ctx.currentTime + 0.12) {
+      var i = beatN % 8, f1 = 440 * Math.pow(2, (BASS[i] - 69) / 12), f2 = 440 * Math.pow(2, (ARP[(beatN + (beatN >> 3)) % 8] - 69) / 12);
+      tone(f1, nextBeat, spb * 1.6, 0.13, 'triangle'); if (i % 2 === 1) tone(f2, nextBeat, spb * 1.4, 0.06, 'sine');
+      if (i % 4 === 0) { puff(nextBeat, 0.08, 0.1, 160, 90); tone(60, nextBeat, 0.16, 0.2, 'sine', 40); } else if (i % 4 === 2) puff(nextBeat, 0.05, 0.06, 6000, 3000);
+      nextBeat += spb; beatN++;
+    }
+  }
+  $('vol').oninput = function () { cfg.vol = this.value / 100; if (master) master.gain.value = cfg.vol; };
+  $('mus').onchange = function () { cfg.music = this.checked; };
+  $('auto').onchange = function () { cfg.auto = this.checked; };
+  $('len').onchange = function () { cfg.len = +this.value; };
+
+  // ---------------- game state ----------------
+  var s = C.create(5), mode = 'attract', over = null, overT = 0, shake = 0, hint = 0, popT = 0, lastScore = 0, runT = 0, recAt = null;
+  function newRun(seed, m) {
+    s = C.create(seed == null ? (Math.random() * 1e9) | 0 : seed); mode = m; over = null; overT = 0; shake = 0; hint = 3.2; popT = 0; lastScore = 0; runT = 0; coinStep = 0; clearMeshes(); musicOn = false;
+    if (ctx && ctx.state !== 'running') ctx.resume();
+  }
+  function startPlay() { initAudio(); newRun(null, cfg.auto ? 'bot' : 'play'); status(''); }
+  $('start').onclick = startPlay;
+  function act(a) {
+    if (mode === 'over') { if (overT > 0.6) startPlay(); return; }
+    if (mode === 'attract') { startPlay(); return; }
+    if (mode !== 'play') return;
+    if (a === 'L') C.moveLane(s, -1); else if (a === 'R') C.moveLane(s, 1); else if (a === 'U') C.jump(s); else if (a === 'D') C.slide(s);
+  }
+  document.addEventListener('keydown', function (e) {
+    var k = e.key, a = k === 'ArrowLeft' || k === 'a' || k === 'A' ? 'L' : k === 'ArrowRight' || k === 'd' || k === 'D' ? 'R' : k === 'ArrowUp' || k === 'w' || k === 'W' || k === ' ' ? 'U' : k === 'ArrowDown' || k === 's' || k === 'S' ? 'D' : null;
+    if (!a || /INPUT|SELECT|TEXTAREA/.test((e.target || {}).tagName || '')) return; e.preventDefault(); act(a);
+  });
+  var tx = 0, ty = 0, tt = 0;
+  cv.addEventListener('pointerdown', function (e) { tx = e.clientX; ty = e.clientY; tt = performance.now(); initAudio(); });
+  cv.addEventListener('pointerup', function (e) {
+    var dx = e.clientX - tx, dy = e.clientY - ty, ax = Math.abs(dx), ay = Math.abs(dy);
+    if (ax < 18 && ay < 18) { act('U'); return; }
+    if (ax > ay) act(dx > 0 ? 'R' : 'L'); else act(dy > 0 ? 'D' : 'U');
+  });
+
+  // ---------------- recording ----------------
+  var recording = null, savedBlob = null, savedExt = 'webm', recTimer = null;
+  function pickMime() { var c = ['video/mp4;codecs=avc1.42E01E,mp4a.40.2', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm']; for (var i = 0; i < c.length; i++) { try { if (window.MediaRecorder && MediaRecorder.isTypeSupported(c[i])) return c[i]; } catch (e) {} } return ''; }
+  function status(t) { $('status').textContent = t || ''; }
+  $('rec').onclick = function () {
+    if (recording) { stopRec(); return; }
+    initAudio(); if (!window.MediaRecorder || !cv.captureStream) { status('This browser cannot record video. Try desktop Chrome.'); return; }
+    startPlay(); $('saveRow').hidden = true; savedBlob = null;
+    var stream = cv.captureStream(60); if (dest) dest.stream.getAudioTracks().forEach(function (t) { stream.addTrack(t); });
+    var mime = pickMime(), chunks = [];
+    try { recording = new MediaRecorder(stream, mime ? { mimeType: mime, videoBitsPerSecond: 8000000 } : {}); } catch (e) { status('Recording is not available here.'); recording = null; return; }
+    savedExt = /mp4/.test(recording.mimeType) ? 'mp4' : 'webm';
+    recording.ondataavailable = function (e) { if (e.data && e.data.size) chunks.push(e.data); };
+    recording.onstop = function () { savedBlob = new Blob(chunks, { type: recording.mimeType || 'video/webm' }); recording = null; recAt = null; $('rec').textContent = '● Record video'; $('saveRow').hidden = false; status('Video ready (' + (savedBlob.size / 1e6).toFixed(1) + ' MB, .' + savedExt + '). Press Save video.'); };
+    recording.start(250); recAt = performance.now(); $('rec').textContent = '■ Stop recording'; status('Recording… ' + (cfg.len ? 'stops after ' + cfg.len + ' s.' : 'ends a moment after you crash.'));
+    clearTimeout(recTimer); recTimer = setTimeout(stopRec, 150000);
+  };
+  function stopRec() { clearTimeout(recTimer); if (recording && recording.state !== 'inactive') recording.stop(); }
+  $('save').onclick = function () { if (!savedBlob) return; var a = document.createElement('a'); a.href = URL.createObjectURL(savedBlob); a.download = 'mazerun.' + savedExt; document.body.appendChild(a); a.click(); setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 2000); };
+
+  // ---------------- frame ----------------
+  var acc = 0, last = 0, clock = 0;
+  function update(dt) {
+    clock += dt;
+    if (mode === 'attract' || mode === 'bot') { C.bot(s); if (s.dead) { if (mode === 'attract') newRun(null, 'attract'); } }
+    if (mode === 'attract' || mode === 'bot' || mode === 'play') {
+      acc += dt; var n = 0; while (acc >= 1 / 120 && n < 12) { C.step(s, 1 / 120); acc -= 1 / 120; n++; if (mode !== 'play') C.bot(s); } if (n === 12) acc = 0;
+      if (mode !== 'attract') runT += dt;
+    }
+    s.ev.forEach(function (e) { if (mode !== 'attract') sfx(e, clock); if (e.t === 'coin') popT = 1; if (e.t === 'crash') { shake = 1; } });
+    var crashed = s.ev.some(function (e) { return e.t === 'crash'; }); s.ev.length = 0;
+    if (crashed && (mode === 'play')) { mode = 'over'; over = { score: C.score(s), best: false }; if (over.score > cfg.best) { cfg.best = over.score; over.best = true; save(); } overT = 0; if (recording && !cfg.len) setTimeout(stopRec, 2600); }
+    if (crashed && mode === 'bot') { mode = 'over'; over = { score: C.score(s), best: false }; overT = 0; if (recording) setTimeout(stopRec, 2600); }
+    if (mode === 'over') overT += dt;
+    if (recording && cfg.len && recAt && performance.now() - recAt > cfg.len * 1000) stopRec();
+    if (mode !== 'attract' && mode !== 'over') { steps(s, dt); music(s); } else if (mode === 'over') musicOn = false;
+    if (hint > 0) hint -= dt; shake = Math.max(0, shake - dt * 2.2); popT = Math.max(0, popT - dt * 5);
+    poseHero(s, dt, s.dead, overT);
+  }
+  function placeScene() {
+    layChunks(s.dist);
+    var zx = s.x, bounce = s.y;
+    hero.position.set(zx, bounce, -s.dist); shadow.position.set(zx, 0.03, -s.dist); shadow.scale.setScalar(Math.max(0.4, 1 - bounce * 0.2));
+    var sh = shake * 0.18, shx = (Math.random() - .5) * sh, shy = (Math.random() - .5) * sh;
+    cam.position.set(zx * 0.55 + shx, 4.5 + bounce * 0.35 + shy, -s.dist + 7.6); cam.lookAt(zx * 0.45, 1.5, -s.dist - 7);
+    glow.position.set(0, 4, -s.dist - 80); glow.visible = true;
+    syncMeshes(s, clock);
+  }
+  function rr(x, y, w, h, r) { g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath(); }
+  function text(t, x, y, size, color, align, weight) { g.font = (weight || 800) + ' ' + size + 'px "Trebuchet MS",sans-serif'; g.textAlign = align || 'left'; g.textBaseline = 'middle'; g.fillStyle = 'rgba(0,0,0,.55)'; g.fillText(t, x + 2, y + 3); g.fillStyle = color; g.fillText(t, x, y); }
+  function hud() {
+    var sc = C.score(s), pop = 1 + 0.12 * popT;
+    // counter, upper right (kept clear of the very top edge and the right-hand app buttons)
+    g.save(); rr(W - 292, 96, 268, 112, 22); g.fillStyle = 'rgba(10,14,10,.55)'; g.fill(); g.lineWidth = 2; g.strokeStyle = 'rgba(255,255,255,.2)'; g.stroke(); g.restore();
+    text('SCORE', W - 270, 122, 20, '#c9d6c3', 'left', 700);
+    g.save(); g.translate(W - 44, 160); g.scale(pop, pop); text(String(sc), 0, 0, 62, '#fff', 'right'); g.restore();
+    g.fillStyle = '#ffd21f'; g.beginPath(); g.arc(W - 264, 196, 0.001, 0, 1); g.fill();
+    text('● ' + s.coinN + '   best ' + Math.max(cfg.best, over && over.best ? over.score : cfg.best), W - 270, 192, 20, '#ffe27a', 'left', 700);
+    if (hint > 0 && mode !== 'over' && mode !== 'attract') { g.globalAlpha = Math.min(1, hint); text('← → dodge   ↑ jump   ↓ slide', W / 2, H - 200, 34, '#fff', 'center', 700); g.globalAlpha = 1; }
+    if (mode === 'attract') {
+      g.fillStyle = 'rgba(0,0,0,.35)'; g.fillRect(0, 0, W, H); text('MAZE RUN', W / 2, 400, 96, '#ffd24a', 'center'); text('tap, swipe or press Space', W / 2, 480, 34, '#fff', 'center', 700); text('best ' + cfg.best, W / 2, 540, 30, '#ffe27a', 'center', 700);
+    }
+    if (mode === 'over') {
+      var a = Math.min(1, overT * 2.5); g.fillStyle = 'rgba(120,10,10,' + (0.28 * a) + ')'; g.fillRect(0, 0, W, H); g.globalAlpha = a;
+      text('CRASHED', W / 2, 470, 96, '#ff6a5a', 'center'); text('score ' + over.score, W / 2, 570, 58, '#fff', 'center'); text(over.best ? 'NEW BEST!' : 'best ' + cfg.best, W / 2, 640, 36, '#ffd24a', 'center'); text('tap or press Space to run again', W / 2, 720, 30, '#fff', 'center', 700); g.globalAlpha = 1;
+    }
+  }
+  function draw() {
+    placeScene();
+    var asp = W / H; cam.aspect = asp; cam.fov = 76; cam.updateProjectionMatrix();
+    renderer.render(scene, cam); g.drawImage(renderer.domElement, 0, 0, W, H); hud();
+  }
+  function loop(ts) { var dt = Math.min(0.05, (ts - last) / 1000 || 0.016); last = ts; update(dt); draw(); requestAnimationFrame(loop); }
+
+  newRun(11, 'attract');
+  if (!TEST) requestAnimationFrame(loop); else draw();
+  if (TEST) window.__mr = {
+    start: function (seed, m) { newRun(seed, m || 'bot'); }, advance: function (sec) { var n = Math.round(sec * 60); for (var i = 0; i < n; i++) update(1 / 60); draw(); },
+    info: function () { return { mode: mode, dist: s.dist, coins: s.coinN, dead: s.dead, lane: s.lane, speed: s.speed, model: model.ready, score: C.score(s) }; }, act: act
+  };
+})();
