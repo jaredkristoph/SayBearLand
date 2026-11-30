@@ -6,13 +6,13 @@
   var cv = $('cv'), g = cv.getContext('2d');
   var FORMATS = { v: { W: 720, H: 1280 }, s: { W: 720, H: 720 }, h: { W: 1280, H: 720 } };
   var GAPS = { 0.35: 0.85, 0.5: 0.5, 0.85: 0.34, 1.3: 0.2 };
-  var cfg = { type: 'redzone', fmt: 'v', speed: 0.5, vol: 0.8, under: false, reveal: false, inst: 'xylo', oct: 0, echo: 0.35, mode: 'classic', gm: 1, el: 1, perp: 0, seed: null, dmin: 50, dmax: 70, pal: 'fire', shape: 'circle', size: 1, cBall: null, cRing: null, cBg: null };
+  var cfg = { type: 'redzone', fmt: 'v', speed: 0.5, vol: 0.8, under: false, every: true, trails: true, reveal: false, inst: 'xylo', oct: 0, echo: 0.35, mode: 'classic', gm: 1, el: 1, perp: 0, seed: null, dmin: 50, dmax: 70, pal: 'fire', shape: 'circle', size: 1, cBall: null, cRing: null, cBg: null };
   var PALS = { fire: { ball: '#ff6a4d', ring: '#ff6a4d', lead: '#b6f23a', bg: '#050507', hr: [0, 60] }, ocean: { ball: '#3ad0ff', ring: '#3a8bff', lead: '#fff27a', bg: '#03070d', hr: [170, 240] }, neon: { ball: '#ff3df0', ring: '#b84dff', lead: '#3dffb0', bg: '#07040d', hr: [270, 330] }, candy: { ball: '#ff8fc8', ring: '#ff5fa8', lead: '#7af0ff', bg: '#10060c', hr: [300, 360] }, forest: { ball: '#5dff8a', ring: '#2ecc71', lead: '#ffd84d', bg: '#030a05', hr: [90, 160] }, rainbow: { ball: '#ffd84d', ring: '#ff6a4d', lead: '#ffffff', bg: '#050507', hr: [0, 360], cyc: true }, mono: { ball: '#ffffff', ring: '#cfcfcf', lead: '#ffd84d', bg: '#000000', hr: null } };
-  try { var sv = JSON.parse(localStorage.getItem('2dcr8') || '{}'); ['type', 'fmt'].forEach(function (k) { if (sv[k]) cfg[k] = sv[k]; }); if (sv.speed) cfg.speed = sv.speed >= 1.2 ? 1.3 : sv.speed >= 0.8 ? 0.85 : sv.speed <= 0.4 ? 0.35 : 0.5; ['pal', 'shape', 'size', 'cBall', 'cRing', 'cBg', 'inst', 'oct', 'echo', 'mode'].forEach(function (k) { if (sv[k] != null) cfg[k] = sv[k]; }); } catch (e) {}
-  function save() { try { localStorage.setItem('2dcr8', JSON.stringify({ type: cfg.type, fmt: cfg.fmt, speed: cfg.speed, pal: cfg.pal, shape: cfg.shape, size: cfg.size, cBall: cfg.cBall, cRing: cfg.cRing, cBg: cfg.cBg, inst: cfg.inst, oct: cfg.oct, echo: cfg.echo, mode: cfg.mode })); } catch (e) {} }
+  try { var sv = JSON.parse(localStorage.getItem('2dcr8') || '{}'); ['type', 'fmt'].forEach(function (k) { if (sv[k]) cfg[k] = sv[k]; }); if (sv.speed) cfg.speed = sv.speed >= 1.2 ? 1.3 : sv.speed >= 0.8 ? 0.85 : sv.speed <= 0.4 ? 0.35 : 0.5; ['pal', 'shape', 'size', 'cBall', 'cRing', 'cBg', 'inst', 'oct', 'echo', 'mode', 'every'].forEach(function (k) { if (sv[k] != null) cfg[k] = sv[k]; }); } catch (e) {}
+  function save() { try { localStorage.setItem('2dcr8', JSON.stringify({ type: cfg.type, fmt: cfg.fmt, speed: cfg.speed, pal: cfg.pal, shape: cfg.shape, size: cfg.size, cBall: cfg.cBall, cRing: cfg.cRing, cBg: cfg.cBg, inst: cfg.inst, oct: cfg.oct, echo: cfg.echo, mode: cfg.mode, every: cfg.every })); } catch (e) {} }
 
   // ---------- audio: xylophone ----------
-  var wetG = null, ctx = null, master = null, dest = null, noiseBuf = null, underSrc = null, underGain = null;
+  var flashes = [], wetG = null, ctx = null, master = null, dest = null, noiseBuf = null, underSrc = null, underGain = null;
   function initAudio() {
     if (TEST || ctx) return;
     try {
@@ -31,9 +31,10 @@
       o.connect(gn); gn.connect(out); o.start(t); o.stop(t + p[2] + 0.02);
     });
   }
-  function xylo(midi, vel) {
+  function xylo(midi, vel, lite) {
     if (!ctx) return; midi = Math.max(48, Math.min(108, midi + 12 * cfg.oct));
     var t = ctx.currentTime + 0.004, f = 440 * Math.pow(2, (midi - 69) / 12), dec = Math.max(0.5, 1.5 - f / 2500), inst = cfg.inst;
+    if (lite) { voice(f, t, vel, [[1, 1, Math.min(dec, 0.45), inst === 'synth' ? 'square' : 'sine']], 0.006); return; }
     if (inst === 'marimba') voice(f, t, vel, [[1, 1, dec * 0.8], [4, 0.22, dec * 0.2]], 0.01);
     else if (inst === 'musicbox') voice(f * 2, t, vel * 0.8, [[1, 1, 0.9], [2, 0.3, 0.5], [3.01, 0.16, 0.3], [5.4, 0.05, 0.15]], 0.003);
     else if (inst === 'piano') voice(f, t, vel, [[1, 1, 1.7, 'triangle'], [2, 0.35, 1.0], [3, 0.14, 0.6], [4, 0.07, 0.4]], 0.004, 3200);
@@ -99,6 +100,8 @@
   [].forEach.call(document.querySelectorAll('#fmt button'), function (b) { b.classList.toggle('on', b.dataset.f === cfg.fmt); b.onclick = function () { cfg.fmt = b.dataset.f; [].forEach.call(document.querySelectorAll('#fmt button'), function (x) { x.classList.toggle('on', x === b); }); save(); applyFormat(); }; });
   [].forEach.call(document.querySelectorAll('#spd button'), function (b) { b.classList.toggle('on', +b.dataset.s === cfg.speed); b.onclick = function () { cfg.speed = +b.dataset.s; [].forEach.call(document.querySelectorAll('#spd button'), function (x) { x.classList.toggle('on', x === b); }); if (player) player.setGap(GAPS[cfg.speed] || 0.34); save(); }; });
   $('vol').oninput = function () { cfg.vol = this.value / 100; if (master) master.gain.value = cfg.vol; };
+  $('trails').onchange = function () { cfg.trails = this.checked; };
+  $('every').onchange = function () { cfg.every = this.checked; if (player) player.setFree(cfg.every); save(); };
   $('reveal').onchange = function () { cfg.reveal = this.checked; if (player && !cfg.reveal) player.clearReveal(); };
   $('under').onchange = function () { cfg.under = this.checked; };
   function pal() { var p = PALS[cfg.pal] || PALS.fire; return { ball: cfg.cBall || p.ball, ring: cfg.cRing || p.ring, lead: p.lead, bg: cfg.cBg || p.bg, hr: cfg.cBall ? null : p.hr, cyc: p.cyc && !cfg.cRing }; }
@@ -108,7 +111,7 @@
   $('bsz').oninput = function () { cfg.size = this.value / 100; save(); };
   $('cBall').oninput = function () { cfg.cBall = this.value; save(); }; $('cRing').oninput = function () { cfg.cRing = this.value; save(); }; $('cBg').oninput = function () { cfg.cBg = this.value; save(); };
   $('cReset').onclick = function () { cfg.cBall = cfg.cRing = cfg.cBg = null; cfg.size = 1; syncStyle(); save(); };
-  $('inst').value = cfg.inst; $('inst').onchange = function () { cfg.inst = this.value; save(); initAudio(); [72, 76, 79, 84].forEach(function (m, i) { setTimeout(function () { xylo(m, 0.8); }, i * 170); }); };
+  $('every').checked = cfg.every; $('inst').value = cfg.inst; $('inst').onchange = function () { cfg.inst = this.value; save(); initAudio(); [72, 76, 79, 84].forEach(function (m, i) { setTimeout(function () { xylo(m, 0.8); }, i * 170); }); };
   [].forEach.call(document.querySelectorAll('#oct button'), function (b) { b.classList.toggle('on', +b.dataset.o === cfg.oct); b.onclick = function () { cfg.oct = +b.dataset.o; [].forEach.call(document.querySelectorAll('#oct button'), function (x) { x.classList.toggle('on', x === b); }); save(); initAudio(); xylo(76, 0.8); }; });
   $('echo').value = Math.round(cfg.echo * 100); $('echo').oninput = function () { cfg.echo = this.value / 100; if (wetG) wetG.gain.value = cfg.echo; save(); };
   var MODETIP = { classic: 'Plays once and finishes.', loop: 'When it finishes, a new sim starts by itself, forever. Good for long relaxing videos.', destroy: 'At the end the ring shatters and every ball falls away.' };
@@ -121,7 +124,7 @@
     [].forEach.call(typesEl.children, function (x) { x.classList.toggle('on', x.dataset.t === cfg.type); });
     [].forEach.call(document.querySelectorAll('#spd button'), function (x) { x.classList.toggle('on', +x.dataset.s === cfg.speed); });
     [].forEach.call(document.querySelectorAll('#oct button'), function (x) { x.classList.toggle('on', +x.dataset.o === cfg.oct); });
-    $('inst').value = cfg.inst; $('echo').value = Math.round(cfg.echo * 100); $('reveal').checked = cfg.reveal; $('gm').value = Math.round(cfg.gm * 100); $('el').value = Math.round(cfg.el * 100); $('pd').value = cfg.perp;
+    $('inst').value = cfg.inst; $('echo').value = Math.round(cfg.echo * 100); $('reveal').checked = cfg.reveal; $('every').checked = cfg.every; $('gm').value = Math.round(cfg.gm * 100); $('el').value = Math.round(cfg.el * 100); $('pd').value = cfg.perp;
     syncStyle(); syncMode(); physUI();
   }
   function surprise(keepRunning) {
@@ -183,7 +186,7 @@
     opts = opts || {};
     stopUnder();
     world = C.createWorld(cfg.type, { seed: opts.seed != null ? opts.seed : cfg.seed != null ? cfg.seed : (Math.random() * 1e9) | 0, gm: cfg.gm, el: cfg.el, perp: cfg.perp });
-    player = C.createPlayer(melody, GAPS[cfg.speed] || 0.34, durs); applyRange(); notesPlayed = 0; parts = []; trail = []; pulse = 0; flash = 0; doneAt = null; lastCount = world.balls.length; popT = 0; acc = 0;
+    player = C.createPlayer(melody, GAPS[cfg.speed] || 0.34, durs); player.setFree(cfg.every); applyRange(); flashes = []; notesPlayed = 0; parts = []; trail = []; pulse = 0; flash = 0; doneAt = null; lastCount = world.balls.length; popT = 0; acc = 0;
     if (ctx && ctx.state !== 'running') ctx.resume();
     if (cfg.under && songBuf && ctx) { underSrc = ctx.createBufferSource(); underSrc.buffer = songBuf; underGain = ctx.createGain(); underGain.gain.value = 0.22; underSrc.connect(underGain); underGain.connect(master); underSrc.start(); }
   }
@@ -217,11 +220,13 @@
   // ---------- frame ----------
   var acc = 0, last = 0;
   function consume(w) {
-    var ev = w.events, i; if (!ev.length) return;
+    var ev = w.events, i, played = 0; if (!ev.length) return;
+    var now = TEST ? w.time : (ctx ? ctx.currentTime : performance.now() / 1000), crowd = Math.max(0.3, 1 - w.balls.length / 1400);
     for (i = 0; i < ev.length; i++) {
-      var e = ev[i], m = player.next(TEST ? w.time : (ctx ? ctx.currentTime : performance.now() / 1000));
-      if (m != null) { notesPlayed++; xylo(m, 0.4 + 0.5 * e.impact); }
+      var e = ev[i], m = player.next(now);
+      if (m != null && played < 14) { notesPlayed++; played++; xylo(m, (0.35 + 0.55 * e.impact) * crowd, played > 3); }
       pulse = Math.min(1, pulse + 0.25 * e.impact + (e.spawned ? 0.15 : 0));
+      if (flashes.length < 40) flashes.push({ ang: e.ang, life: 1, hue: e.hit ? 12 : e.hue, big: e.spawned ? 1 : 0.6 });
       if (parts.length < 160) for (var k = 0; k < (e.spawned ? 4 : 2); k++) { var a = e.ang + Math.PI + (Math.random() - .5) * 1.6, sp = 80 + Math.random() * 160; parts.push({ x: e.x, y: e.y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, life: 0.5 + Math.random() * 0.3, hue: e.hit ? 12 : e.hue }); }
     }
     ev.length = 0;
@@ -246,6 +251,7 @@
     consume(w);
     for (var i = parts.length - 1; i >= 0; i--) { var p = parts[i]; p.life -= dt; p.x += p.vx * dt; p.y += p.vy * dt; p.vy += 200 * dt; if (p.life <= 0) parts.splice(i, 1); }
     var lead = w.balls[0]; if (lead && lead.lead) { trail.push({ x: lead.x, y: lead.y }); if (trail.length > 16) trail.shift(); } else trail.length = 0;
+    for (var fi = flashes.length - 1; fi >= 0; fi--) { flashes[fi].life -= dt * 3.2; if (flashes[fi].life <= 0) flashes.splice(fi, 1); }
     pulse = Math.max(0, pulse - dt * 3); if (flash > 0) flash = Math.max(0, flash - dt * 0.5);
     if (w.balls.length !== lastCount) { popT = 1; lastCount = w.balls.length; } popT = Math.max(0, popT - dt * 6);
     draw(w);
@@ -277,7 +283,11 @@
   }
   function draw(w) {
     var L = lay, W = cv.width, H = cv.height, k = L.k, T = w.T, P = pal(), hueBase = (w.time * 18) % 360;
-    g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = P.bg; g.fillRect(0, 0, W, H);
+    g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = P.bg;
+    if (cfg.trails && !TEST) { // outside the ring: clear fully. Inside: fade, so every ball leaves a soft motion trail.
+      var ir = w.R * k + 1; g.save(); g.beginPath(); g.rect(0, 0, W, H); g.arc(L.cx, L.cy, ir, 0, 6.2832, true); g.clip('evenodd'); g.fillRect(0, 0, W, H); g.restore();
+      g.save(); g.beginPath(); g.arc(L.cx, L.cy, ir, 0, 6.2832); g.clip(); g.globalAlpha = 0.34; g.fillRect(L.cx - ir, L.cy - ir, ir * 2, ir * 2); g.restore();
+    } else g.fillRect(0, 0, W, H);
     var vg = g.createRadialGradient(L.cx, L.cy, L.rr * 0.2, L.cx, L.cy, L.rr * 1.5); vg.addColorStop(0, 'rgba(255,255,255,0.025)'); vg.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = vg; g.fillRect(0, 0, W, H);
     g.save(); g.translate(L.cx, L.cy);
     var ringA = w.open && doneAt != null ? Math.max(0, 1 - (w.time - doneAt) / 0.9) : 1; g.globalAlpha = ringA;
@@ -294,6 +304,8 @@
     } else {
       var rc = P.cyc ? 'hsl(' + hueBase + ',90%,58%)' : P.ring; g.shadowColor = rc; g.shadowBlur = 20 + pulse * 25; g.strokeStyle = rc; g.beginPath(); g.arc(0, 0, w.R * k + rw / 2, 0, 6.2832); g.stroke(); g.shadowBlur = 0;
     }
+    flashes.forEach(function (f) { var rr = w.R * k + rw / 2; g.globalAlpha = Math.max(0, f.life) * 0.9 * (w.open ? 0 : 1); g.strokeStyle = '#fff'; g.shadowColor = 'hsl(' + f.hue + ',100%,65%)'; g.shadowBlur = 26; g.lineWidth = rw * (1.1 + 0.5 * f.big); g.beginPath(); g.arc(0, 0, rr, f.ang - 0.07 - 0.1 * f.life, f.ang + 0.07 + 0.1 * f.life); g.stroke(); g.globalAlpha = Math.max(0, f.life) * 0.5; g.lineWidth = 3; g.shadowBlur = 0; g.strokeStyle = 'hsl(' + f.hue + ',100%,70%)'; g.beginPath(); g.arc(Math.cos(f.ang) * (rr - rw), Math.sin(f.ang) * (rr - rw), (1 - f.life) * 46 * k + 6, 0, 6.2832); g.stroke(); });
+    g.globalAlpha = ringA; g.shadowBlur = 0; g.lineWidth = rw;
     if (w.rods) { g.shadowBlur = 14; g.lineCap = 'round'; w.rods.forEach(function (rd) { var rc = P.hr ? 'hsl(' + (P.hr[0] + (rd.hue / 360) * (P.hr[1] - P.hr[0])) + ',92%,62%)' : P.ring; g.strokeStyle = rc; g.shadowColor = rc; g.lineWidth = rd.th * k * 1.6; g.beginPath(); g.moveTo(0, 0); g.lineTo(Math.cos(rd.a) * rd.len * w.R * k, Math.sin(rd.a) * rd.len * w.R * k); g.stroke(); }); g.shadowBlur = 0; g.lineCap = 'butt'; }
     g.globalAlpha = 1;
     // balls (batched by colour bucket)
