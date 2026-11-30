@@ -12,10 +12,10 @@ for (const seed of [1, 2, 3, 4, 5]) {
 { const s = M.create(3); M.moveLane(s, -1); M.moveLane(s, -1); assert.strictEqual(s.lane, 0); M.moveLane(s, 1); assert.strictEqual(s.lane, 1); }
 // the bot survives long runs and gets EVERY coin (dt 1/60 and 1/30)
 const seen = {};
-for (const dt of [1 / 60, 1 / 30]) for (let seed = 1; seed <= 24; seed++) {
-  const s = M.create(seed); let t = 0;
+for (const sp of ['normal', 'fast', 'crazy']) for (const dt of [1 / 60, 1 / 30]) for (let seed = 1; seed <= 24; seed++) {
+  const s = M.create(seed, { speed: sp }); let t = 0;
   while (!s.dead && t < 150) { M.bot(s); M.step(s, dt); s.ev.forEach(e => { if (e.t === 'crash') seen[e.kind] = 1; }); s.ev.length = 0; t += dt; }
-  assert.ok(!s.dead, 'bot survives 150s on seed ' + seed + ' dt ' + dt.toFixed(3) + ' (died at ' + Math.round(s.dist) + 'm)');
+  assert.ok(!s.dead, sp + ' bot survives 150s on seed ' + seed + ' dt ' + dt.toFixed(3) + ' (died at ' + Math.round(s.dist) + 'm)');
   assert.strictEqual(s.coinMiss, 0, 'missed coins ' + s.coinMiss + ' seed ' + seed + ' dt ' + dt.toFixed(3));
   const ahead = s.coins.filter(c => !c.got && c.d > s.dist - 1).length; assert.ok(s.coinN > 60 && s.coinN + ahead >= s.coinGen - 1, 'coins ' + s.coinN + '+' + ahead + '/' + s.coinGen);
 }

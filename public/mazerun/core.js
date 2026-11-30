@@ -11,16 +11,17 @@
 
   function mulberry32(a) { return function () { a |= 0; a = a + 0x6D2B79F5 | 0; var t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
   function clamp(v, a, b) { return v < a ? a : v > b ? b : v; }
-  function speedAt(d) { return Math.min(28, 13 + d * 0.0045); }
+  var PROFS = { normal: [13, 0.0045, 28], fast: [22, 0.012, 34], crazy: [28, 0.02, 40] }, PROF = PROFS.normal;
+  function speedAt(d) { return Math.min(PROF[2], PROF[0] + d * PROF[1]); }
   function distAtTime(T) { var t = 0, d = 0, dt = 0.005; while (t < T) { d += speedAt(d) * dt; t += dt; } return d; }
   function wreckX(o, time) { return WRECK_AMP * Math.sin(2 * Math.PI * time / o.per + o.ph); }
   // seconds until the runner (at distance dist) reaches distance d, keeping the normal speed profile
   function eta(dist, d) { var t = 0, x = dist; while (x < d) { var st = Math.min(1, d - x); x += st; t += st / speedAt(x); } return t; }
 
   function create(seed, opt) {
-    opt = opt || {};
-    var s = { rng: mulberry32(seed == null ? 1 : seed), dist: 0, speed: 13, lane: 1, x: 0, y: 0, vy: 0, slide: 0, slideQ: false, obstacles: [], coins: [], rowList: [], genD: 34, lastEnd: 20, nid: 1, rows: 0, coinN: 0, coinGen: 0, coinMiss: 0, dead: false, won: false, winT: 0, fell: false, time: 0, ev: [], finishD: 0, ending: 'finish', genDone: false };
-    if (opt.finishT > 0) { s.finishD = distAtTime(opt.finishT); s.ending = opt.ending === 'hit' ? 'hit' : 'finish'; if (s.ending === 'hit') s.obstacles.push({ id: s.nid++, d: s.finishD, lane: 1, kind: 'wall', len: LEN.wall }); }
+    opt = opt || {}; PROF = PROFS[opt.speed] || PROFS.normal;
+    var s = { rng: mulberry32(seed == null ? 1 : seed), dist: 0, speed: speedAt(0), lane: 1, x: 0, y: 0, vy: 0, slide: 0, slideQ: false, obstacles: [], coins: [], rowList: [], genD: 34, lastEnd: 20, nid: 1, rows: 0, coinN: 0, coinGen: 0, coinMiss: 0, dead: false, won: false, winT: 0, fell: false, time: 0, ev: [], finishD: 0, ending: 'finish', genDone: false };
+    if (opt.finishT > 0) { s.finishD = distAtTime(opt.finishT); s.ending = opt.ending === 'hit' ? 'hit' : 'finish'; }
     fill(s); return s;
   }
   function fill(s) { while (!s.genDone && s.genD < s.dist + 170) addRow(s); }
@@ -39,7 +40,7 @@
     var rng = s.rng, kind = pickKind(s), v0 = speedAt(s.genD), diff = Math.min(1, s.genD / 1200), i;
     var gap = Math.max(20, v0 * 1.0) + rng() * 8; if (kind === 'boulder') gap = Math.max(gap, 58 + rng() * 6);
     var d = s.genD + gap, v = speedAt(d), len, allowed = [1, 1, 1], laneKind = ['none', 'none', 'none'], objs = [];
-    if (s.finishD && d > s.finishD - 28) { s.genDone = true; return; }
+    if (s.finishD && d > s.finishD - 55) { s.genDone = true; return; }
     s.genD = d; s.rows++;
     if (kind === 'block') {
       len = LEN.block; var two = rng() < 0.3 + diff * 0.35, free = Math.floor(rng() * 3), bl = Math.floor(rng() * 3);
@@ -64,7 +65,7 @@
     // coins: a line (or an arc over a jump) in a lane the runner can use; none before swinging balls
     if (kind !== 'wrecker' && rng() < 0.88) {
       var cand = []; for (i = 0; i < 3; i++) if (allowed[i]) cand.push(i);
-      var cl = cand[Math.floor(rng() * cand.length)], lk = laneKind[cl], jf = lk === 'low' ? JF.low : lk === 'pit' ? JF.pit : 0, ws = s.lastEnd + 9, we = d - (jf ? jf * v + 3 : 7), n = Math.floor((we - ws) / 1.8) + 1;
+      var cl = cand[Math.floor(rng() * cand.length)], lk = laneKind[cl], jf = lk === 'low' ? JF.low : lk === 'pit' ? JF.pit : 0, ws = s.lastEnd + 0.33 * v + 4, we = d - (jf ? jf * v + 3 : 7), n = Math.floor((we - ws) / 1.8) + 1;
       row.cl = cl;
       if (n >= 3) { n = Math.min(n, 7); for (i = 0; i < n; i++) s.coins.push({ id: s.nid++, d: ws + i * 1.8, lane: cl, y: 0.9, got: false }), s.coinGen++; }
       if (jf) row.arcEnd = d - jf * v + v * 0.62;
@@ -84,6 +85,7 @@
     if (s.dead) return;
     s.time += dt;
     if (s.won) { s.winT += dt; s.speed = Math.max(0, s.speed - 42 * dt); s.dist += s.speed * dt; var dxw = LANE_X[1] - s.x; s.x += clamp(dxw, -LANE_SPEED * dt, LANE_SPEED * dt); if (s.y > 0 || s.vy > 0) { s.vy -= GRAV * dt; s.y += s.vy * dt; if (s.y <= 0) { s.y = 0; s.vy = 0; } } if (s.slide > 0) s.slide = Math.max(0, s.slide - dt); return; }
+    if (s.finishD && s.ending === 'hit' && !s.doomed && s.finishD - s.dist < 46) { s.doomed = true; addObs(s, s.finishD, s.lane, 'block'); }
     var pd = s.dist; s.speed = speedAt(s.dist); s.dist += s.speed * dt;
     var dx = LANE_X[s.lane] - s.x; s.x += clamp(dx, -LANE_SPEED * dt, LANE_SPEED * dt);
     if (s.y > 0 || s.vy > 0) { s.vy -= GRAV * dt; s.y += s.vy * dt; if (s.y <= 0) { s.y = 0; s.vy = 0; s.ev.push({ t: 'land' }); if (s.slideQ) { s.slideQ = false; s.slide = SLIDE_T; s.ev.push({ t: 'slide' }); } } }

@@ -4,7 +4,7 @@
   var $ = function (id) { return document.getElementById(id); };
   var W = 720, H = 1280, cv = $('cv'), g = cv.getContext('2d');
   var COLORS = [0x7aa2ff, 0xff7aa2, 0x7affb0, 0xffd166, 0xc08bff, 0xff9a4d, 0x5de6ff, 0xe8e8e8];
-  var cfg = { color: COLORS[0], hat: 'none', rnd: true, vol: 0.8, music: true, auto: false, len: 0, ending: 'finish' };
+  var cfg = { color: COLORS[0], hat: 'none', rnd: true, vol: 0.8, music: true, auto: false, len: 0, ending: 'finish', speed: 'normal' };
   try { var sv = JSON.parse(localStorage.getItem('mazerun') || '{}'); if (sv.rnd === false) cfg.rnd = false; if (sv.rnd === false) { if (sv.color != null) cfg.color = sv.color; if (sv.hat) cfg.hat = sv.hat; } } catch (e) {}
   function save() { try { localStorage.setItem('mazerun', JSON.stringify({ color: cfg.color, hat: cfg.hat, rnd: cfg.rnd})); } catch (e) {} }
 
@@ -235,6 +235,7 @@
   $('vol').oninput = function () { cfg.vol = this.value / 100; if (master) master.gain.value = cfg.vol; };
   $('mus').onchange = function () { cfg.music = this.checked; };
   $('auto').onchange = function () { cfg.auto = this.checked; };
+  $('spd').onchange = function () { cfg.speed = this.value; };
   $('ending').onchange = function () { cfg.ending = this.value; };
   $('len').onchange = function () { cfg.len = +this.value; };
 
@@ -243,7 +244,7 @@
   function newRun(seed, m) {
     if (cfg.rnd && m !== 'attract') randomLook(true);
     var fin = 0, endk = 'finish'; if (m !== 'attract' && cfg.len > 0) { fin = Math.max(6, cfg.len - 2.6); endk = m === 'bot' ? (cfg.ending === 'surprise' ? (Math.random() < 0.5 ? 'hit' : 'finish') : cfg.ending) : 'finish'; }
-    s = C.create(seed == null ? (Math.random() * 1e9) | 0 : seed, { finishT: fin, ending: endk }); mode = m; over = null; overT = 0; shake = 0; hint = 3.2; popT = 0; lastScore = 0; runT = 0; coinStep = 0; clearMeshes(); musicOn = false;
+    s = C.create(seed == null ? (Math.random() * 1e9) | 0 : seed, { finishT: fin, ending: endk, speed: cfg.speed }); mode = m; over = null; overT = 0; shake = 0; hint = 3.2; popT = 0; lastScore = 0; runT = 0; coinStep = 0; clearMeshes(); musicOn = false;
     if (ctx && ctx.state !== 'running') ctx.resume();
   }
   function startPlay() { initAudio(); newRun(null, cfg.auto ? 'bot' : 'play'); status(''); }
@@ -309,8 +310,9 @@
   function placeScene() {
     layChunks(s.dist);
     var zx = s.x, bounce = s.y;
+    if (s.dead && !s.fell) { hero.position.z = 0; bounce = Math.max(0, 0.9 * Math.sin(Math.min(1, overT * 2.2) * Math.PI)); }
     if (s.fell) { bounce = -Math.min(12, overT * overT * 16); shadow.visible = false; } else shadow.visible = true;
-    hero.position.set(zx, bounce, -s.dist); shadow.position.set(zx, 0.03, -s.dist); shadow.scale.setScalar(Math.max(0.4, 1 - Math.max(0, bounce) * 0.2));
+    hero.position.set(zx, bounce, -s.dist + (s.dead && !s.fell ? Math.min(2.2, overT * 7) : 0)); shadow.position.set(zx, 0.03, -s.dist); shadow.scale.setScalar(Math.max(0.4, 1 - Math.max(0, bounce) * 0.2));
     var sh = shake * 0.18, shx = (Math.random() - .5) * sh, shy = (Math.random() - .5) * sh;
     cam.position.set(zx * 0.55 + shx, 4.5 + bounce * 0.35 + shy, -s.dist + 7.6); cam.lookAt(zx * 0.45, 1.5, -s.dist - 7);
     glow.position.set(0, 4, -s.dist - 80); glow.visible = true;
@@ -331,7 +333,7 @@
       g.fillStyle = 'rgba(0,0,0,.35)'; g.fillRect(0, 0, W, H); text('MAZE RUN', W / 2, 400, 96, '#ffd24a', 'center'); text('tap, swipe or press Space', W / 2, 480, 34, '#fff', 'center', 700);     }
     if (mode === 'over') {
       var a = Math.min(1, overT * 2.5); g.fillStyle = over.win ? 'rgba(255,240,170,' + (0.18 * a) + ')' : 'rgba(120,10,10,' + (0.28 * a) + ')'; g.fillRect(0, 0, W, H); g.globalAlpha = a;
-      var kinds = { pit: 'FELL IN THE HOLE', wrecker: 'SMASHED!', boulder: 'FLATTENED!', wall: 'DEAD END!' }, ttl = over.win ? 'YOU MADE IT!' : (kinds[over.kind] || 'CRASHED');
+      var kinds = { pit: 'FELL IN THE HOLE', wrecker: 'SMASHED!', boulder: 'FLATTENED!', block: 'BUMPED!', low: 'TRIPPED!', high: 'BONK!' }, ttl = over.win ? 'YOU MADE IT!' : (kinds[over.kind] || 'CRASHED');
       text(ttl, W / 2, 470, over.win ? 84 : 72, over.win ? '#7bd96b' : '#ff6a5a', 'center'); text('score ' + over.score, W / 2, 570, 58, '#fff', 'center'); text('● ' + s.coinN + ' coins', W / 2, 640, 36, '#ffd24a', 'center'); text('tap or press Space to run again', W / 2, 720, 30, '#fff', 'center', 700); g.globalAlpha = 1;
     }
   }
