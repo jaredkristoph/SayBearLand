@@ -4,10 +4,10 @@
   var $ = function (id) { return document.getElementById(id); };
   var W = 720, H = 1280, cv = $('cv'), g = cv.getContext('2d');
   var COLORS = [0x7aa2ff, 0xff7aa2, 0x7affb0, 0xffd166, 0xc08bff, 0xff9a4d, 0x5de6ff, 0xe8e8e8];
-  var cfg = { color: COLORS[0], vol: 0.8, music: true, auto: false, len: 0 };
-  try { var sv = JSON.parse(localStorage.getItem('mazerun') || '{}'); if (sv.color != null) cfg.color = sv.color; if (sv.best) cfg.best = sv.best; } catch (e) {}
+  var cfg = { color: COLORS[0], hat: 'none', rnd: true, vol: 0.8, music: true, auto: false, len: 0 };
+  try { var sv = JSON.parse(localStorage.getItem('mazerun') || '{}'); if (sv.best) cfg.best = sv.best; if (sv.rnd === false) cfg.rnd = false; if (sv.rnd === false) { if (sv.color != null) cfg.color = sv.color; if (sv.hat) cfg.hat = sv.hat; } } catch (e) {}
   cfg.best = cfg.best || 0;
-  function save() { try { localStorage.setItem('mazerun', JSON.stringify({ color: cfg.color, best: cfg.best })); } catch (e) {} }
+  function save() { try { localStorage.setItem('mazerun', JSON.stringify({ color: cfg.color, hat: cfg.hat, rnd: cfg.rnd, best: cfg.best })); } catch (e) {} }
 
   // ---------------- three.js scene ----------------
   var renderer = new T.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
@@ -102,7 +102,7 @@
       holder.updateMatrixWorld(true);
       cl.traverse(function (o) { if (o.isBone) B[o.name.replace('mixamorig', '')] = o; if (o.isSkinnedMesh) { o.material = bmat; o.frustumCulled = false; } });
       var q0 = new T.Quaternion(); Object.keys(B).forEach(function (k) { var b = B[k]; b.userData.q0 = b.quaternion.clone(); b.parent.getWorldQuaternion(q0); b.userData.qp = q0.clone(); b.userData.qpi = q0.clone().invert(); });
-      heroMat = bmat; bmat.color.set(cfg.color); mw.remove(ph); mw.add(holder); boneReady = true; model.ready = true;
+      heroMat = bmat; bmat.color.set(cfg.color); mw.remove(ph); mw.add(holder); boneReady = true; model.ready = true; calibrateHat();
     });
   } catch (e) {}
   var model = { ready: false };
@@ -123,11 +123,39 @@
     if (sl) { mw.rotation.x = 0.5; mw.scale.set(1, 0.6, 1); mw.position.y = 0; }
     if (dead) { mw.rotation.x = Math.min(1.45, deadT * 4.5); mw.position.y = -0.1; }
   }
-  function setColor(c) { cfg.color = c; heroMat.color.set(c); save(); [].forEach.call($('cols').children, function (x) { x.classList.toggle('on', +x.dataset.c === c); }); }
-  COLORS.forEach(function (c) { var b = document.createElement('button'); b.className = 'sw'; b.dataset.c = c; b.style.background = '#' + ('000000' + c.toString(16)).slice(-6); b.onclick = function () { setColor(c); }; $('cols').appendChild(b); });
-  // use the colour from the player's office account when signed in
-  try { fetch('/api/me', { credentials: 'same-origin' }).then(function (r) { return r.ok ? r.json() : null; }).then(function (j) { if (j && j.user && typeof j.user.color === 'number') setColor(j.user.color); }).catch(function () {}); } catch (e) {}
-  setColor(cfg.color);
+  // hat: an office costume sitting on the head, following the head bone
+  var hatW = new T.Group(); hero.add(hatW); var hatOff = new T.Vector3(0, 0.3, 0.02), hatRest = null, _v = new T.Vector3(), _q = new T.Quaternion(), _q2 = new T.Quaternion(), headRel = new T.Vector3();
+  function buildHat() {
+    while (hatW.children.length) hatW.remove(hatW.children[0]);
+    if (cfg.hat && cfg.hat !== 'none' && window.MrCostumes) { var cst = window.MrCostumes.build(T, cfg.hat, cfg.color); cst.position.set(0, 0.14, 0.16); hatW.add(cst); }
+    hatW.scale.setScalar(0.64);
+  }
+  function calibrateHat() { // remember where the head bone sits at rest, so the hat can follow it
+    hero.updateMatrixWorld(true); var hb = B.Head; if (!hb) return; hb.getWorldPosition(_v); hero.worldToLocal(_v); hatOff.set(0, 2.16 - _v.y, 0.02 - _v.z); hatOff.x = -_v.x;
+    hero.getWorldQuaternion(_q); hb.getWorldQuaternion(_q2); hatRest = _q.invert().multiply(_q2).clone().invert();
+  }
+  function placeHat() {
+    if (!boneReady || !B.Head) { hatW.position.set(0, 2.3 + mw.position.y, 0); return; }
+    mw.updateMatrixWorld(true); hero.updateMatrixWorld(true); B.Head.getWorldPosition(_v); hero.worldToLocal(_v); hatW.position.copy(_v).add(hatOff);
+    if (hatRest) { hero.getWorldQuaternion(_q); B.Head.getWorldQuaternion(_q2); hatW.quaternion.copy(_q.invert().multiply(_q2).multiply(hatRest)); }
+  }
+  function syncUI() { [].forEach.call($('cols').children, function (x) { x.classList.toggle('on', +x.dataset.c === cfg.color); }); $('hat').value = cfg.hat; $('rndEach').checked = cfg.rnd; }
+  function setColor(c, keep) { cfg.color = c; heroMat.color.set(c); buildHat(); if (!keep) save(); syncUI(); }
+  function setHat(h, keep) { cfg.hat = h; buildHat(); if (!keep) save(); syncUI(); }
+  COLORS.forEach(function (c) { var b = document.createElement('button'); b.className = 'sw'; b.dataset.c = c; b.style.background = '#' + ('000000' + c.toString(16)).slice(-6); b.onclick = function () { cfg.rnd = false; setColor(c); }; $('cols').appendChild(b); });
+  (window.MrCostumes ? window.MrCostumes.NAMES : ['none']).forEach(function (n) { var o = document.createElement('option'); o.value = n; o.textContent = n === 'none' ? 'None' : n === 'santa' ? 'Santa hat' : n[0].toUpperCase() + n.slice(1); $('hat').appendChild(o); });
+  $('hat').onchange = function () { cfg.rnd = false; setHat(this.value); };
+  $('rndEach').onchange = function () { cfg.rnd = this.checked; save(); };
+  function randomLook(keep) {
+    var col = new T.Color().setHSL(Math.random(), 0.55 + Math.random() * 0.4, 0.5 + Math.random() * 0.14).getHex(), names = window.MrCostumes ? window.MrCostumes.NAMES : ['none'];
+    cfg.color = col; heroMat.color.set(col); cfg.hat = Math.random() < 0.08 ? 'none' : names[1 + Math.floor(Math.random() * (names.length - 1))]; buildHat(); syncUI(); if (!keep) save();
+  }
+  $('rndLook').onclick = function () { randomLook(true); };
+  var officeLook = null;
+  $('myLook').onclick = function () { if (officeLook) { cfg.rnd = false; setColor(officeLook.color, true); setHat(officeLook.costume || 'none', true); save(); } };
+  // the player's own look from the office account, when signed in
+  try { fetch('/api/me', { credentials: 'same-origin' }).then(function (r) { return r.ok ? r.json() : null; }).then(function (jj) { if (jj && jj.user && typeof jj.user.color === 'number') { officeLook = { color: jj.user.color, costume: jj.user.costume }; $('myLook').hidden = false; } }).catch(function () {}); } catch (e) {}
+  if (cfg.rnd) randomLook(true); else { setColor(cfg.color, true); setHat(cfg.hat, true); }
 
   // ---------------- audio ----------------
   var ctx = null, master = null, dest = null, noise = null, musicOn = false, nextBeat = 0, beatN = 0, coinStep = 0, lastCoin = -9, stepT = 0;
@@ -172,6 +200,7 @@
   // ---------------- game state ----------------
   var s = C.create(5), mode = 'attract', over = null, overT = 0, shake = 0, hint = 0, popT = 0, lastScore = 0, runT = 0, recAt = null;
   function newRun(seed, m) {
+    if (cfg.rnd && m !== 'attract') randomLook(true);
     s = C.create(seed == null ? (Math.random() * 1e9) | 0 : seed); mode = m; over = null; overT = 0; shake = 0; hint = 3.2; popT = 0; lastScore = 0; runT = 0; coinStep = 0; clearMeshes(); musicOn = false;
     if (ctx && ctx.state !== 'running') ctx.resume();
   }
@@ -232,7 +261,7 @@
     if (recording && cfg.len && recAt && performance.now() - recAt > cfg.len * 1000) stopRec();
     if (mode !== 'attract' && mode !== 'over') { steps(s, dt); music(s); } else if (mode === 'over') musicOn = false;
     if (hint > 0) hint -= dt; shake = Math.max(0, shake - dt * 2.2); popT = Math.max(0, popT - dt * 5);
-    poseHero(s, dt, s.dead, overT);
+    poseHero(s, dt, s.dead, overT); placeHat();
   }
   function placeScene() {
     layChunks(s.dist);
@@ -273,6 +302,6 @@
   if (!TEST) requestAnimationFrame(loop); else draw();
   if (TEST) window.__mr = {
     start: function (seed, m) { newRun(seed, m || 'bot'); }, advance: function (sec) { var n = Math.round(sec * 60); for (var i = 0; i < n; i++) update(1 / 60); draw(); },
-    info: function () { return { mode: mode, dist: s.dist, coins: s.coinN, dead: s.dead, lane: s.lane, speed: s.speed, model: model.ready, score: C.score(s) }; }, act: act
+    info: function () { return { mode: mode, dist: s.dist, coins: s.coinN, dead: s.dead, lane: s.lane, speed: s.speed, model: model.ready, score: C.score(s) }; }, act: act, look: function (c, h) { cfg.rnd = false; setColor(c, true); setHat(h, true); }, random: function () { randomLook(true); return { color: cfg.color, hat: cfg.hat }; }
   };
 })();

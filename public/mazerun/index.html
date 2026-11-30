@@ -30,7 +30,10 @@ select{background:#1d2a22;color:var(--ink);border:2px solid var(--line);border-r
     <div class="row"><button class="btn" id="start">▶ Run</button><button class="btn rec" id="rec">● Record video</button></div>
     <div id="status"></div>
     <div id="saveRow" hidden><button class="btn" id="save">Save video</button></div>
-    <div><h2>Your runner</h2><div class="row" id="cols"></div></div>
+    <div><h2>Your runner</h2><div class="row" id="cols"></div>
+      <div class="row" style="margin-top:8px"><label>Hat <select id="hat"></select></label></div>
+      <div class="row" style="margin-top:8px"><button class="btn alt" id="rndLook" style="padding:7px 12px;font-size:13px">🎲 Random look</button><button class="btn alt" id="myLook" style="padding:7px 12px;font-size:13px" hidden>My office look</button></div>
+      <label style="margin-top:8px"><input type="checkbox" id="rndEach" checked> new random look every run</label></div>
     <div><h2>Video</h2>
       <label>Length <select id="len"><option value="0">Until I crash</option><option value="15">15 seconds</option><option value="30">30 seconds</option><option value="60">60 seconds</option></select></label>
       <label style="margin-top:8px"><input type="checkbox" id="auto"> bot plays for me (hands-free)</label></div>
@@ -39,5 +42,5 @@ select{background:#1d2a22;color:var(--ink);border:2px solid var(--line);border-r
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script src="../vendor/GLTFLoader.js"></script><script src="../vendor/SkeletonUtils.js"></script>
-<script src="core.js"></script><script src="game.js"></script>
+<script src="costumes.js"></script><script src="core.js"></script><script src="game.js"></script>
 </body></html>
