@@ -5,10 +5,10 @@
   var $ = function (id) { return document.getElementById(id); };
   var cv = $('cv'), g = cv.getContext('2d');
   var FORMATS = { v: { W: 720, H: 1280 }, s: { W: 720, H: 720 }, h: { W: 1280, H: 720 } };
-  var GAPS = { 0.5: 0.5, 0.85: 0.34, 1.3: 0.2 };
+  var GAPS = { 0.35: 0.85, 0.5: 0.5, 0.85: 0.34, 1.3: 0.2 };
   var cfg = { type: 'redzone', fmt: 'v', speed: 0.5, vol: 0.8, under: false, pal: 'fire', shape: 'circle', size: 1, cBall: null, cRing: null, cBg: null };
   var PALS = { fire: { ball: '#ff6a4d', ring: '#ff6a4d', lead: '#b6f23a', bg: '#050507', hr: [0, 60] }, ocean: { ball: '#3ad0ff', ring: '#3a8bff', lead: '#fff27a', bg: '#03070d', hr: [170, 240] }, neon: { ball: '#ff3df0', ring: '#b84dff', lead: '#3dffb0', bg: '#07040d', hr: [270, 330] }, candy: { ball: '#ff8fc8', ring: '#ff5fa8', lead: '#7af0ff', bg: '#10060c', hr: [300, 360] }, forest: { ball: '#5dff8a', ring: '#2ecc71', lead: '#ffd84d', bg: '#030a05', hr: [90, 160] }, rainbow: { ball: '#ffd84d', ring: '#ff6a4d', lead: '#ffffff', bg: '#050507', hr: [0, 360], cyc: true }, mono: { ball: '#ffffff', ring: '#cfcfcf', lead: '#ffd84d', bg: '#000000', hr: null } };
-  try { var sv = JSON.parse(localStorage.getItem('2dcr8') || '{}'); ['type', 'fmt'].forEach(function (k) { if (sv[k]) cfg[k] = sv[k]; }); if (sv.speed) cfg.speed = sv.speed >= 1.2 ? 1.3 : sv.speed >= 0.8 ? 0.85 : 0.5; ['pal', 'shape', 'size', 'cBall', 'cRing', 'cBg'].forEach(function (k) { if (sv[k] != null) cfg[k] = sv[k]; }); } catch (e) {}
+  try { var sv = JSON.parse(localStorage.getItem('2dcr8') || '{}'); ['type', 'fmt'].forEach(function (k) { if (sv[k]) cfg[k] = sv[k]; }); if (sv.speed) cfg.speed = sv.speed >= 1.2 ? 1.3 : sv.speed >= 0.8 ? 0.85 : sv.speed <= 0.4 ? 0.35 : 0.5; ['pal', 'shape', 'size', 'cBall', 'cRing', 'cBg'].forEach(function (k) { if (sv[k] != null) cfg[k] = sv[k]; }); } catch (e) {}
   function save() { try { localStorage.setItem('2dcr8', JSON.stringify({ type: cfg.type, fmt: cfg.fmt, speed: cfg.speed, pal: cfg.pal, shape: cfg.shape, size: cfg.size, cBall: cfg.cBall, cRing: cfg.cRing, cBg: cfg.cBg })); } catch (e) {} }
 
   // ---------- audio: xylophone ----------
@@ -36,10 +36,10 @@
   function chime() { if (!ctx) return; [72, 76, 79, 84, 88].forEach(function (m, i) { setTimeout(function () { xylo(m, 0.9); }, i * 90); }); }
 
   // ---------- song -> melody ----------
-  var melody = C.demoMelody(), melodyName = 'Ode to Joy (demo tune)', songBuf = null;
+  var melody = C.demoMelody(), durs = C.demoDurs(), melodyName = 'Ode to Joy (demo tune)', songBuf = null;
   function setSongLabel() { $('song').textContent = 'Melody: ' + melodyName + ' · ' + melody.length + ' notes'; }
   setSongLabel();
-  $('demoTune').onclick = function () { melody = C.demoMelody(); melodyName = 'Ode to Joy (demo tune)'; songBuf = null; setSongLabel(); status('Demo tune loaded.'); if (world) restart(); };
+  $('demoTune').onclick = function () { melody = C.demoMelody(); durs = C.demoDurs(); melodyName = 'Ode to Joy (demo tune)'; songBuf = null; setSongLabel(); status('Demo tune loaded.'); if (world) restart(); };
   function status(t) { $('status').textContent = t || ''; }
   function loadSong(file) {
     if (!file) return; initAudio(); status('Listening to "' + file.name + '"…');
@@ -53,9 +53,9 @@
           var n = buf.length, mono = new Float32Array(n), ch = buf.numberOfChannels, i, c;
           for (c = 0; c < ch; c++) { var d = buf.getChannelData(c); for (i = 0; i < n; i++) mono[i] += d[i] / ch; }
           var dm = SC.downmix(mono, buf.sampleRate, 11025), chart = SC.buildChart(dm.data, dm.sr, { mode: 'normal' });
-          var m = C.melodyFromNotes(chart.notes.filter(function (x) { return x.lane < 3; }));
+          var sax = chart.notes.filter(function (x) { return x.lane < 3; }), m = C.melodyFromNotes(sax), dd = C.melodyDurs(sax);
           if (m.length < 8) { status('Could not find a clear melody in that song. Try another.'); return; }
-          melody = m; melodyName = file.name.replace(/\.[^.]+$/, ''); songBuf = buf; setSongLabel(); status('Ready. Every bounce plays the next note of your song.'); if (world) restart();
+          melody = m; durs = dd; melodyName = file.name.replace(/\.[^.]+$/, ''); songBuf = buf; setSongLabel(); status('Ready. Every bounce plays the next note of your song.'); if (world) restart();
         } catch (e) { status('Could not analyse that song.'); }
       }, 40);
     }, function () { status('Could not read that file. Try an mp3 or wav.'); });
@@ -99,7 +99,7 @@
     opts = opts || {};
     stopUnder();
     world = C.createWorld(cfg.type, { seed: opts.seed != null ? opts.seed : (Math.random() * 1e9) | 0 });
-    player = C.createPlayer(melody, GAPS[cfg.speed] || 0.34); notesPlayed = 0; parts = []; trail = []; pulse = 0; flash = 0; doneAt = null; lastCount = world.balls.length; popT = 0; acc = 0;
+    player = C.createPlayer(melody, GAPS[cfg.speed] || 0.34, durs); notesPlayed = 0; parts = []; trail = []; pulse = 0; flash = 0; doneAt = null; lastCount = world.balls.length; popT = 0; acc = 0;
     if (ctx && ctx.state !== 'running') ctx.resume();
     if (cfg.under && songBuf && ctx) { underSrc = ctx.createBufferSource(); underSrc.buffer = songBuf; underGain = ctx.createGain(); underGain.gain.value = 0.22; underSrc.connect(underGain); underGain.connect(master); underSrc.start(); }
   }
@@ -229,6 +229,6 @@
     start: function (type, o) { o = o || {}; cfg.type = type; if (o.fmt) { cfg.fmt = o.fmt; applyFormat(); } if (o.speed) cfg.speed = o.speed; if (o.pal) cfg.pal = o.pal; if (o.shape) cfg.shape = o.shape; if (o.size) cfg.size = o.size; restart({ seed: o.seed }); },
     advance: function (sec) { var n = Math.round(sec * 60); for (var i = 0; i < n; i++) frame(1 / 60); },
     info: function () { return { type: world.type, balls: world.balls.length, red: world.redCount, over: world.over, time: world.time, notes: notesPlayed, bounces: world.bounces }; },
-    setMelody: function (m) { melody = m; }
+    setMelody: function (m) { melody = m; durs = null; }
   };
 })();

@@ -156,13 +156,23 @@
     (list || []).forEach(function (n) { var m = n.raw != null ? n.raw : n.midi; if (m != null) out.push(foldXylo(m)); });
     return out;
   }
+  // Beat lengths (0.5..3) from the song's own timing, so the tune keeps its rhythm and stays recognisable.
+  function melodyDurs(list) {
+    var ns = (list || []).filter(function (n) { return (n.raw != null ? n.raw : n.midi) != null; }), io = [], i;
+    for (i = 0; i < ns.length - 1; i++) io.push(Math.max(0.05, ns[i + 1].t - ns[i].t));
+    if (!io.length) return ns.map(function () { return 1; });
+    var s = io.slice().sort(function (a, b) { return a - b; }), med = s[s.length >> 1], q = [0.5, 1, 1.5, 2, 3];
+    var out = io.map(function (x) { var r = x / med, best = 1, bd = 9; q.forEach(function (v) { if (Math.abs(v - r) < bd) { bd = Math.abs(v - r); best = v; } }); return best; });
+    out.push(1); return out;
+  }
+  function demoDurs() { return ODE.map(function (p) { return p[1]; }); }
   // Steady cadence: a bounce only sounds the next melody note if enough time has passed.
-  function createPlayer(melody, minGap) {
-    var i = 0, last = -1e9, gap = minGap || 0.11;
-    return { next: function (t) { if (!melody.length || t - last < gap) return null; last = t; var m = melody[i % melody.length]; i++; return m; }, index: function () { return i; }, setGap: function (g) { gap = g; } };
+  function createPlayer(melody, minGap, durs) {
+    var i = 0, last = -1e9, gap = minGap || 0.11, need = gap;
+    return { next: function (t) { if (!melody.length || t - last < need) return null; last = t; var k = i % melody.length, m = melody[k]; need = gap * (durs && durs[k] ? durs[k] : 1); i++; return m; }, index: function () { return i; }, setGap: function (g) { gap = g; } };
   }
   var ODE = [[64,1],[64,1],[65,1],[67,1],[67,1],[65,1],[64,1],[62,1],[60,1],[60,1],[62,1],[64,1],[64,1.5],[62,.5],[62,2],[64,1],[64,1],[65,1],[67,1],[67,1],[65,1],[64,1],[62,1],[60,1],[60,1],[62,1],[64,1],[62,1.5],[60,.5],[60,2]];
   function demoMelody() { return ODE.map(function (p) { return foldXylo(p[0] + 12); }); }
 
-  return { DT: DT, TYPES: TYPES, createWorld: createWorld, step: step, advance: advance, mulberry32: mulberry32, foldXylo: foldXylo, melodyFromNotes: melodyFromNotes, createPlayer: createPlayer, demoMelody: demoMelody, XY_LOW: XY_LOW, XY_HIGH: XY_HIGH };
+  return { DT: DT, TYPES: TYPES, createWorld: createWorld, step: step, advance: advance, mulberry32: mulberry32, foldXylo: foldXylo, melodyFromNotes: melodyFromNotes, melodyDurs: melodyDurs, demoDurs: demoDurs, createPlayer: createPlayer, demoMelody: demoMelody, XY_LOW: XY_LOW, XY_HIGH: XY_HIGH };
 });

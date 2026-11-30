@@ -40,4 +40,5 @@ for (const type of Object.keys(C.TYPES)) {
   const made = C.TYPES.redzone.bounce(w, b, seg, 300); assert.strictEqual(made, 3); assert.strictEqual(w.balls.length, before + 3); assert.strictEqual(w.redCount, 15);
   const off = (w.hi + 40) % w.nseg; assert.strictEqual(w.segs[off], 0); assert.strictEqual(C.TYPES.redzone.bounce(w, b, off, 300), 0);
 }
+{ const nn=[0,1,2,3,5,6].map(x=>({t:x,midi:60})); const d=C.melodyDurs(nn); assert.strictEqual(d.length,6); assert.strictEqual(d[4],1); assert.ok(d[3]===2||d[3]>1.5); const pl=C.createPlayer([72,74],0.5,[2,1]); assert.strictEqual(pl.next(0),72); assert.strictEqual(pl.next(0.9),null); assert.strictEqual(pl.next(1.0),74); assert.strictEqual(pl.next(1.4),null); assert.strictEqual(pl.next(1.5),72); }
 console.log('2dcr8 core ok');
