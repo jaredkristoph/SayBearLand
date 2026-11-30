@@ -45,4 +45,5 @@ for (const type of Object.keys(C.TYPES)) {
 { const g0=C.createWorld('redzone',{seed:1}), g2=C.createWorld('redzone',{seed:1,gm:2}), g00=C.createWorld('redzone',{seed:1,gm:0}); assert.strictEqual(g2.g, g0.g*2); assert.strictEqual(g00.g,0);
   const mk=(el)=>{const w=C.createWorld('multiply',{seed:2,el}); C.advance(w,4); let s=0; w.balls.forEach(b=>s+=Math.hypot(b.vx,b.vy)); return s/w.balls.length;}; assert.ok(mk(0.5)<mk(1),'lower bounciness is slower');
   const kp=C.createWorld('multiply',{seed:2,el:0.5,perp:60}); C.advance(kp,6); const av=(w)=>w.balls.reduce((s,b)=>s+Math.hypot(b.vx,b.vy),0)/w.balls.length; const nk=C.createWorld('multiply',{seed:2,el:0.5}); C.advance(nk,6); assert.ok(av(kp)>av(nk)+10,'keep moving raises speed '+av(kp)+' vs '+av(nk)); }
+{ const pl=C.createPlayer([72,74,76,77,79,81],0.1); pl.setRange(2,4); const got=[]; let tt=0; for(let s=0;s<60;s++){const m=pl.next(tt); if(m!=null)got.push(m); tt+=0.1;} assert.deepStrictEqual(got.slice(0,4),[76,77,76,77]); const p2=C.createPlayer([72,74,76,77,79,81],0.1); p2.skip(3); assert.strictEqual(p2.next(0),77); }
 console.log('2dcr8 core ok');
