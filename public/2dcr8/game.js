@@ -6,32 +6,45 @@
   var cv = $('cv'), g = cv.getContext('2d');
   var FORMATS = { v: { W: 720, H: 1280 }, s: { W: 720, H: 720 }, h: { W: 1280, H: 720 } };
   var GAPS = { 0.35: 0.85, 0.5: 0.5, 0.85: 0.34, 1.3: 0.2 };
-  var cfg = { type: 'redzone', fmt: 'v', speed: 0.5, vol: 0.8, under: false, reveal: false, gm: 1, el: 1, perp: 0, seed: null, dmin: 50, dmax: 70, pal: 'fire', shape: 'circle', size: 1, cBall: null, cRing: null, cBg: null };
+  var cfg = { type: 'redzone', fmt: 'v', speed: 0.5, vol: 0.8, under: false, reveal: false, inst: 'xylo', oct: 0, echo: 0.35, mode: 'classic', gm: 1, el: 1, perp: 0, seed: null, dmin: 50, dmax: 70, pal: 'fire', shape: 'circle', size: 1, cBall: null, cRing: null, cBg: null };
   var PALS = { fire: { ball: '#ff6a4d', ring: '#ff6a4d', lead: '#b6f23a', bg: '#050507', hr: [0, 60] }, ocean: { ball: '#3ad0ff', ring: '#3a8bff', lead: '#fff27a', bg: '#03070d', hr: [170, 240] }, neon: { ball: '#ff3df0', ring: '#b84dff', lead: '#3dffb0', bg: '#07040d', hr: [270, 330] }, candy: { ball: '#ff8fc8', ring: '#ff5fa8', lead: '#7af0ff', bg: '#10060c', hr: [300, 360] }, forest: { ball: '#5dff8a', ring: '#2ecc71', lead: '#ffd84d', bg: '#030a05', hr: [90, 160] }, rainbow: { ball: '#ffd84d', ring: '#ff6a4d', lead: '#ffffff', bg: '#050507', hr: [0, 360], cyc: true }, mono: { ball: '#ffffff', ring: '#cfcfcf', lead: '#ffd84d', bg: '#000000', hr: null } };
-  try { var sv = JSON.parse(localStorage.getItem('2dcr8') || '{}'); ['type', 'fmt'].forEach(function (k) { if (sv[k]) cfg[k] = sv[k]; }); if (sv.speed) cfg.speed = sv.speed >= 1.2 ? 1.3 : sv.speed >= 0.8 ? 0.85 : sv.speed <= 0.4 ? 0.35 : 0.5; ['pal', 'shape', 'size', 'cBall', 'cRing', 'cBg'].forEach(function (k) { if (sv[k] != null) cfg[k] = sv[k]; }); } catch (e) {}
-  function save() { try { localStorage.setItem('2dcr8', JSON.stringify({ type: cfg.type, fmt: cfg.fmt, speed: cfg.speed, pal: cfg.pal, shape: cfg.shape, size: cfg.size, cBall: cfg.cBall, cRing: cfg.cRing, cBg: cfg.cBg })); } catch (e) {} }
+  try { var sv = JSON.parse(localStorage.getItem('2dcr8') || '{}'); ['type', 'fmt'].forEach(function (k) { if (sv[k]) cfg[k] = sv[k]; }); if (sv.speed) cfg.speed = sv.speed >= 1.2 ? 1.3 : sv.speed >= 0.8 ? 0.85 : sv.speed <= 0.4 ? 0.35 : 0.5; ['pal', 'shape', 'size', 'cBall', 'cRing', 'cBg', 'inst', 'oct', 'echo', 'mode'].forEach(function (k) { if (sv[k] != null) cfg[k] = sv[k]; }); } catch (e) {}
+  function save() { try { localStorage.setItem('2dcr8', JSON.stringify({ type: cfg.type, fmt: cfg.fmt, speed: cfg.speed, pal: cfg.pal, shape: cfg.shape, size: cfg.size, cBall: cfg.cBall, cRing: cfg.cRing, cBg: cfg.cBg, inst: cfg.inst, oct: cfg.oct, echo: cfg.echo, mode: cfg.mode })); } catch (e) {} }
 
   // ---------- audio: xylophone ----------
-  var ctx = null, master = null, dest = null, noiseBuf = null, underSrc = null, underGain = null;
+  var wetG = null, ctx = null, master = null, dest = null, noiseBuf = null, underSrc = null, underGain = null;
   function initAudio() {
     if (TEST || ctx) return;
     try {
       ctx = new (window.AudioContext || window.webkitAudioContext)();
       master = ctx.createGain(); master.gain.value = cfg.vol; var lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 3800; var comp = ctx.createDynamicsCompressor(); master.connect(lp); lp.connect(comp); comp.connect(ctx.destination);
-      var dl = ctx.createDelay(1), fb = ctx.createGain(), wet = ctx.createGain(), dlp = ctx.createBiquadFilter(); dl.delayTime.value = 0.23; fb.gain.value = 0.42; wet.gain.value = 0.35; dlp.type = 'lowpass'; dlp.frequency.value = 2200; lp.connect(dl); dl.connect(dlp); dlp.connect(fb); fb.connect(dl); dlp.connect(wet); wet.connect(comp);
+      var dl = ctx.createDelay(1), fb = ctx.createGain(), wet = ctx.createGain(), dlp = ctx.createBiquadFilter(); dl.delayTime.value = 0.23; fb.gain.value = 0.42; wetG = wet; wet.gain.value = cfg.echo; dlp.type = 'lowpass'; dlp.frequency.value = 2200; lp.connect(dl); dl.connect(dlp); dlp.connect(fb); fb.connect(dl); dlp.connect(wet); wet.connect(comp);
       dest = ctx.createMediaStreamDestination(); comp.connect(dest);
       noiseBuf = ctx.createBuffer(1, ctx.sampleRate / 4, ctx.sampleRate); var d = noiseBuf.getChannelData(0); for (var i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
     } catch (e) { ctx = null; }
   }
-  function xylo(midi, vel) {
-    if (!ctx) return; var t = ctx.currentTime + 0.004, f = 440 * Math.pow(2, (midi - 69) / 12), dec = Math.max(0.5, 1.5 - f / 2500);
-    [[1, 1, dec], [3.93, 0.12, dec * 0.3], [9.1, 0.02, dec * 0.1]].forEach(function (p) {
-      var o = ctx.createOscillator(), gn = ctx.createGain(); o.type = 'sine'; o.frequency.value = f * p[0];
-      gn.gain.setValueAtTime(0.0001, t); gn.gain.exponentialRampToValueAtTime(0.42 * vel * p[1], t + 0.012); gn.gain.exponentialRampToValueAtTime(0.0001, t + p[2]);
-      o.connect(gn); gn.connect(master); o.start(t); o.stop(t + p[2] + 0.02);
+  function voice(f, t, vel, parts, att, lp) {
+    var out = master; if (lp) { var fl = ctx.createBiquadFilter(); fl.type = 'lowpass'; fl.frequency.value = lp; fl.connect(master); out = fl; }
+    parts.forEach(function (p) {
+      var o = ctx.createOscillator(), gn = ctx.createGain(); o.type = p[3] || 'sine'; o.frequency.value = f * p[0];
+      gn.gain.setValueAtTime(0.0001, t); gn.gain.exponentialRampToValueAtTime(0.42 * vel * p[1], t + att); gn.gain.exponentialRampToValueAtTime(0.0001, t + p[2]);
+      o.connect(gn); gn.connect(out); o.start(t); o.stop(t + p[2] + 0.02);
     });
-    var ns = ctx.createBufferSource(), nf = ctx.createBiquadFilter(), ng = ctx.createGain(); ns.buffer = noiseBuf; nf.type = 'bandpass'; nf.frequency.value = 3200; nf.Q.value = 1.2;
-    ng.gain.setValueAtTime(0.05 * vel, t); ng.gain.exponentialRampToValueAtTime(0.0001, t + 0.03); ns.connect(nf); nf.connect(ng); ng.connect(master); ns.start(t); ns.stop(t + 0.05);
+  }
+  function xylo(midi, vel) {
+    if (!ctx) return; midi = Math.max(48, Math.min(108, midi + 12 * cfg.oct));
+    var t = ctx.currentTime + 0.004, f = 440 * Math.pow(2, (midi - 69) / 12), dec = Math.max(0.5, 1.5 - f / 2500), inst = cfg.inst;
+    if (inst === 'marimba') voice(f, t, vel, [[1, 1, dec * 0.8], [4, 0.22, dec * 0.2]], 0.01);
+    else if (inst === 'musicbox') voice(f * 2, t, vel * 0.8, [[1, 1, 0.9], [2, 0.3, 0.5], [3.01, 0.16, 0.3], [5.4, 0.05, 0.15]], 0.003);
+    else if (inst === 'piano') voice(f, t, vel, [[1, 1, 1.7, 'triangle'], [2, 0.35, 1.0], [3, 0.14, 0.6], [4, 0.07, 0.4]], 0.004, 3200);
+    else if (inst === 'harp') voice(f, t, vel, [[1, 1, 1.1, 'sawtooth'], [2, 0.3, 0.6, 'triangle']], 0.002, 1500);
+    else if (inst === 'bell') voice(f, t, vel * 0.8, [[1, 0.8, 2.4], [2.76, 0.5, 1.8], [5.4, 0.3, 1.0], [8.93, 0.12, 0.5]], 0.004);
+    else if (inst === 'synth') voice(f, t, vel * 0.5, [[1, 0.5, 0.28, 'square'], [2, 0.15, 0.15, 'square']], 0.002, 2600);
+    else {
+      voice(f, t, vel, [[1, 1, dec], [3.93, 0.12, dec * 0.3], [9.1, 0.02, dec * 0.1]], 0.012);
+      var ns = ctx.createBufferSource(), nf = ctx.createBiquadFilter(), ng = ctx.createGain(); ns.buffer = noiseBuf; nf.type = 'bandpass'; nf.frequency.value = 3200; nf.Q.value = 1.2;
+      ng.gain.setValueAtTime(0.05 * vel, t); ng.gain.exponentialRampToValueAtTime(0.0001, t + 0.03); ns.connect(nf); nf.connect(ng); ng.connect(master); ns.start(t); ns.stop(t + 0.05);
+    }
   }
   function chime() { if (!ctx) return; [72, 76, 79, 84, 88].forEach(function (m, i) { setTimeout(function () { xylo(m, 0.9); }, i * 90); }); }
 
@@ -84,6 +97,12 @@
   $('bsz').oninput = function () { cfg.size = this.value / 100; save(); };
   $('cBall').oninput = function () { cfg.cBall = this.value; save(); }; $('cRing').oninput = function () { cfg.cRing = this.value; save(); }; $('cBg').oninput = function () { cfg.cBg = this.value; save(); };
   $('cReset').onclick = function () { cfg.cBall = cfg.cRing = cfg.cBg = null; cfg.size = 1; syncStyle(); save(); };
+  $('inst').value = cfg.inst; $('inst').onchange = function () { cfg.inst = this.value; save(); initAudio(); [72, 76, 79, 84].forEach(function (m, i) { setTimeout(function () { xylo(m, 0.8); }, i * 170); }); };
+  [].forEach.call(document.querySelectorAll('#oct button'), function (b) { b.classList.toggle('on', +b.dataset.o === cfg.oct); b.onclick = function () { cfg.oct = +b.dataset.o; [].forEach.call(document.querySelectorAll('#oct button'), function (x) { x.classList.toggle('on', x === b); }); save(); initAudio(); xylo(76, 0.8); }; });
+  $('echo').value = Math.round(cfg.echo * 100); $('echo').oninput = function () { cfg.echo = this.value / 100; if (wetG) wetG.gain.value = cfg.echo; save(); };
+  var MODETIP = { classic: 'Plays once and finishes.', loop: 'When it finishes, a new sim starts by itself, forever. Good for long relaxing videos.', destroy: 'At the end the ring shatters and every ball falls away.' };
+  function syncMode() { [].forEach.call(document.querySelectorAll('#mode button'), function (x) { x.classList.toggle('on', x.dataset.m === cfg.mode); }); $('modeTip').textContent = MODETIP[cfg.mode]; }
+  [].forEach.call(document.querySelectorAll('#mode button'), function (b) { b.onclick = function () { cfg.mode = b.dataset.m; syncMode(); save(); }; }); syncMode();
   function applyFormat() { var f = FORMATS[cfg.fmt]; cv.width = f.W; cv.height = f.H; layoutFor(); }
 
   // ---------- physics + length search ----------
@@ -185,7 +204,12 @@
       if (n === 16) acc = 0;
     } else {
       acc += dt * cfg.speed; var n2 = 0; while (acc >= C.DT && n2 < 6) { C.step(w, C.DT); acc -= C.DT; n2++; } w.events.length = Math.min(w.events.length, 4);
-      if (doneAt == null) { doneAt = w.time; flash = 1; chime(); if (recording) setTimeout(stopRec, 2800); }
+      if (doneAt == null) {
+        doneAt = w.time; flash = 1; chime();
+        if (cfg.mode === 'destroy') { w.open = true; w.g = Math.max(w.g, 520); for (var q = 0; q < 70; q++) { var qa = Math.random() * 6.2832; parts.push({ x: Math.cos(qa) * w.R, y: Math.sin(qa) * w.R, vx: Math.cos(qa) * (80 + Math.random() * 220), vy: Math.sin(qa) * (80 + Math.random() * 220) - 60, life: 1.2 + Math.random(), hue: (qa / 6.2832) * 360 }); } }
+        if (recording && cfg.mode !== 'loop') setTimeout(stopRec, cfg.mode === 'destroy' ? 4200 : 2800);
+      }
+      if (cfg.mode === 'loop' && w.time - doneAt > 2.2) { restart(); return; }
     }
     consume(w);
     for (var i = parts.length - 1; i >= 0; i--) { var p = parts[i]; p.life -= dt; p.x += p.vx * dt; p.y += p.vy * dt; p.vy += 200 * dt; if (p.life <= 0) parts.splice(i, 1); }
@@ -224,11 +248,12 @@
     g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = P.bg; g.fillRect(0, 0, W, H);
     var vg = g.createRadialGradient(L.cx, L.cy, L.rr * 0.2, L.cx, L.cy, L.rr * 1.5); vg.addColorStop(0, 'rgba(255,255,255,0.025)'); vg.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = vg; g.fillRect(0, 0, W, H);
     g.save(); g.translate(L.cx, L.cy);
+    var ringA = w.open && doneAt != null ? Math.max(0, 1 - (w.time - doneAt) / 0.9) : 1; g.globalAlpha = ringA;
     // ring
     var rw = (16 + pulse * 8) * k * 1.4;
     g.lineCap = 'butt'; g.lineWidth = rw;
     if (w.nseg) {
-      g.globalAlpha = 0.16; g.strokeStyle = P.ring; g.beginPath(); g.arc(0, 0, w.R * k + rw / 2, 0, 6.2832); g.stroke(); g.globalAlpha = 1;
+      g.globalAlpha = 0.16 * ringA; g.strokeStyle = P.ring; g.beginPath(); g.arc(0, 0, w.R * k + rw / 2, 0, 6.2832); g.stroke(); g.globalAlpha = ringA;
       var N = w.nseg, i0 = 0, a = -Math.PI, da = 6.2831853 / N; g.shadowColor = P.ring; g.shadowBlur = 18 + pulse * 22; g.strokeStyle = P.ring;
       var i = 0; if (T.segColors) { g.shadowBlur = 10 + pulse * 18; for (i = 0; i < N; i++) if (w.segs[i]) { var t01 = (w.segs[i] - 1) / 254; g.strokeStyle = P.hr ? 'hsl(' + (P.hr[0] + t01 * (P.hr[1] - P.hr[0])) + ',92%,58%)' : P.ring; g.shadowColor = g.strokeStyle; g.beginPath(); g.arc(0, 0, w.R * k + rw / 2, a + i * da, a + (i + 1) * da + 0.012); g.stroke(); } i = N; }
       if (T.bells) { g.lineWidth = rw * 1.25; for (i = 0; i < N; i++) { var fl = w.flash[i], hb = P.hr ? P.hr[0] + (i / N) * (P.hr[1] - P.hr[0]) : null; g.strokeStyle = hb != null ? 'hsl(' + hb + ',90%,' + (38 + 30 * fl) + '%)' : (fl > 0.3 ? '#fff' : P.ring); g.shadowColor = g.strokeStyle; g.shadowBlur = 8 + 30 * fl; g.beginPath(); g.arc(0, 0, w.R * k + rw / 2, a + i * da + 0.025, a + (i + 1) * da - 0.025); g.stroke(); } i = N; g.lineWidth = rw; }
@@ -238,6 +263,7 @@
       var rc = P.cyc ? 'hsl(' + hueBase + ',90%,58%)' : P.ring; g.shadowColor = rc; g.shadowBlur = 20 + pulse * 25; g.strokeStyle = rc; g.beginPath(); g.arc(0, 0, w.R * k + rw / 2, 0, 6.2832); g.stroke(); g.shadowBlur = 0;
     }
     if (w.rods) { g.shadowBlur = 14; g.lineCap = 'round'; w.rods.forEach(function (rd) { var rc = P.hr ? 'hsl(' + (P.hr[0] + (rd.hue / 360) * (P.hr[1] - P.hr[0])) + ',92%,62%)' : P.ring; g.strokeStyle = rc; g.shadowColor = rc; g.lineWidth = rd.th * k * 1.6; g.beginPath(); g.moveTo(0, 0); g.lineTo(Math.cos(rd.a) * rd.len * w.R * k, Math.sin(rd.a) * rd.len * w.R * k); g.stroke(); }); g.shadowBlur = 0; g.lineCap = 'butt'; }
+    g.globalAlpha = 1;
     // balls (batched by colour bucket)
     if (w.type === 'redzone') {
       g.fillStyle = P.ball; ballsPath(w, k, function (b) { return !b.lead; }); g.fill();
@@ -256,7 +282,7 @@
     var txt = T.counter(w), sz = L.cntSize * (1 + 0.12 * popT); g.font = '800 ' + sz + 'px "Trebuchet MS",sans-serif'; var mw = g.measureText(txt).width, lim = cfg.fmt === 'h' ? W * 0.3 : W * 0.94; if (mw > lim) { sz = sz * lim / mw; g.font = '800 ' + sz + 'px "Trebuchet MS",sans-serif'; } g.textAlign = L.cntAlign; g.textBaseline = 'middle'; g.fillStyle = '#000'; g.fillText(txt, L.cntX + 3, L.cntY + 3); g.fillStyle = '#fff'; g.fillText(txt, L.cntX, L.cntY);
     var prog = w.nseg ? w.redCount / w.nseg : Math.min(1, w.balls.length / w.cap), bw = Math.min(W * 0.7, 520), bx = cfg.fmt === 'h' ? L.cntX - bw : (W - bw) / 2;
     g.fillStyle = 'rgba(255,255,255,.12)'; g.fillRect(bx, L.barY, bw, 10); g.fillStyle = w.nseg ? P.ring : P.ball; g.fillRect(bx, L.barY, bw * prog, 10);
-    if (w.over) { g.globalAlpha = Math.min(1, 0.4 + flash); var msg = { redzone: '100% RED!', multiply: 'MAX BALLS!', rainbow: 'RAINBOW!', doubleup: 'x' + w.balls.length + '!', fillcircle: 'FULLY LIT!', carillon: 'ENCORE!', spinner: 'SPUN OUT!', squeeze: 'PACKED!' }[w.type]; g.font = '900 ' + Math.round(W * (cfg.fmt === 'h' ? 0.07 : 0.14)) + 'px "Trebuchet MS",sans-serif'; g.textAlign = 'center'; g.fillStyle = '#000'; g.fillText(msg, L.cx + 4, L.cy + 4); g.fillStyle = '#ffe24d'; g.fillText(msg, L.cx, L.cy); g.globalAlpha = 1; }
+    if (w.over && !(w.open && w.time - doneAt > 2.5)) { g.globalAlpha = Math.min(1, 0.4 + flash); var msg = { redzone: '100% RED!', multiply: 'MAX BALLS!', rainbow: 'RAINBOW!', doubleup: 'x' + w.balls.length + '!', fillcircle: 'FULLY LIT!', carillon: 'ENCORE!', spinner: 'SPUN OUT!', squeeze: 'PACKED!' }[w.type]; g.font = '900 ' + Math.round(W * (cfg.fmt === 'h' ? 0.07 : 0.14)) + 'px "Trebuchet MS",sans-serif'; g.textAlign = 'center'; g.fillStyle = '#000'; g.fillText(msg, L.cx + 4, L.cy + 4); g.fillStyle = '#ffe24d'; g.fillText(msg, L.cx, L.cy); g.globalAlpha = 1; }
   }
   function loop(ts) { var dt = Math.min(0.05, (ts - last) / 1000 || 0.016); last = ts; frame(dt); requestAnimationFrame(loop); }
 
@@ -264,9 +290,9 @@
   if (!TEST) requestAnimationFrame(loop); else draw(world);
 
   if (TEST) window.__cr = {
-    start: function (type, o) { o = o || {}; cfg.type = type; if (o.fmt) { cfg.fmt = o.fmt; applyFormat(); } if (o.speed) cfg.speed = o.speed; if (o.pal) cfg.pal = o.pal; if (o.shape) cfg.shape = o.shape; if (o.size) cfg.size = o.size; restart({ seed: o.seed }); },
+    start: function (type, o) { o = o || {}; cfg.type = type; if (o.fmt) { cfg.fmt = o.fmt; applyFormat(); } if (o.speed) cfg.speed = o.speed; if (o.mode) cfg.mode = o.mode; if (o.pal) cfg.pal = o.pal; if (o.shape) cfg.shape = o.shape; if (o.size) cfg.size = o.size; restart({ seed: o.seed }); },
     advance: function (sec) { var n = Math.round(sec * 60); for (var i = 0; i < n; i++) frame(1 / 60); },
-    info: function () { return { type: world.type, balls: world.balls.length, red: world.redCount, over: world.over, time: world.time, notes: notesPlayed, bounces: world.bounces }; },
+    info: function () { return { type: world.type, balls: world.balls.length, red: world.redCount, over: world.over, open: !!world.open, time: world.time, notes: notesPlayed, bounces: world.bounces }; },
     search: function (lo, hi) { return searchSeed(lo, hi); }, setReveal: function (v) { cfg.reveal = v; }, setMelody: function (m) { melody = m; durs = null; }
   };
 })();

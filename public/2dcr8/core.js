@@ -222,8 +222,8 @@
         }
       }
     }
-    // ring wall
-    for (i = 0; i < n; i++) {
+    // ring wall (gone once the ring is destroyed)
+    for (i = 0; i < (w.open ? 0 : n); i++) {
       b = balls[i]; var dd = Math.hypot(b.x, b.y), lim = w.R - b.r;
       if (dd > lim && dd > 0) {
         var wx = b.x / dd, wy = b.y / dd; b.x = wx * lim; b.y = wy * lim;
