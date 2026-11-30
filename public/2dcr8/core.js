@@ -1,0 +1,168 @@
+(function (root, factory) {
+  if (typeof module === 'object' && module.exports) module.exports = factory();
+  else root.CrCore = factory();
+})(typeof self !== 'undefined' ? self : this, function () {
+  'use strict';
+  var DT = 1 / 120;
+  var XY_LOW = 72, XY_HIGH = 96;                      // xylophone range C5..C7
+
+  function mulberry32(a) { return function () { a |= 0; a = a + 0x6D2B79F5 | 0; var t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+  function foldXylo(m) { while (m < XY_LOW) m += 12; while (m > XY_HIGH) m -= 12; return m; }
+
+  // ---- sim types ------------------------------------------------------------------------------
+  // Coordinates are centred on the ring (0,0). Each type: setup(w), bounce(w, ball, seg, impact), tick(w, dt), caption(w).
+  var TYPES = {
+    redzone: {
+      title: 'Red Zone Takeover', blurb: 'Every red-zone bounce spawns 3 balls and grows the zone, until the whole ring is red.',
+      cap: 1200, gravity: 260, nseg: 180,
+      setup: function (w) {
+        var s0 = Math.floor(w.rng() * w.nseg); w.lo = s0; w.hi = s0 + 13; w.sinceRed = 0; w.flip = 0; w.budget = 1;
+        for (var i = 0; i <= 13; i++) w.segs[(s0 + i) % w.nseg] = 1;
+        w.redCount = 14;
+        addBall(w, 0, -w.R * 0.35, 380, -120, 14, { lead: true, hue: 95 });
+        for (var k = 0; k < 4; k++) addBall(w, (w.rng() - .5) * 140, (w.rng() - .5) * 140, (w.rng() - .5) * 600, (w.rng() - .5) * 600, 7, { hue: 12 });
+      },
+      bounce: function (w, b, seg) {
+        if (!w.segs[seg] || w.budget < 1 || b.cool > 0) return 0;
+        w.budget -= 1; b.cool = 0.5; w.sinceRed = 0; var made = 0;
+        for (var i = 0; i < 3; i++) if (spawnNear(w, b, 7, 12)) made++;
+        growRed(w, 1); return made;
+      },
+      tick: function (w, dt) {
+        w.budget = Math.min(8, w.budget + dt * (0.9 + 0.045 * w.balls.length)); w.balls.forEach(function (b) { if (b.cool > 0) b.cool -= dt; });
+        w.sinceRed += dt;
+        if (w.sinceRed > 2.2 && !w.over) { w.sinceRed = 1.4; growRed(w, 1); }       // pace guard: the zone keeps creeping so it never stalls
+        if (w.redCount >= w.nseg && !w.over) w.over = 'complete';
+      },
+      caption: function (w) { return [['Every ', '#fff'], ['RED ZONE', '#ff6a4d'], [' bounce spawns 3', '#fff'], ['\nuntil the whole ring is ', '#fff'], ['RED', '#ff6a4d']]; },
+      counter: function (w) { return 'Balls: ' + w.balls.length; }
+    },
+    multiply: {
+      title: 'Multiply Madness', blurb: 'One ball. Every bounce adds another. Balls shrink as the ring fills up.',
+      cap: 700, gravity: 0, nseg: 0,
+      setup: function (w) { w.budget = 1; addBall(w, 0, -60, 330, 210, 22, { hue: 190 }); },
+      bounce: function (w, b) {
+        if (w.budget >= 1 && w.balls.length < w.cap) { w.budget -= 1; return spawnNear(w, b, b.r0, 190 + (w.balls.length * 0.45) % 170) ? 1 : 0; }
+        return 0;
+      },
+      tick: function (w, dt) {
+        w.budget = Math.min(6, w.budget + dt * (1.6 + 0.22 * w.balls.length));
+        var rs = Math.max(0.3, 1 - w.balls.length / (w.cap * 1.25)); w.balls.forEach(function (b) { b.r = b.r0 * rs; });
+        if (w.balls.length >= w.cap && !w.over) { w.capTime = (w.capTime || 0) + dt; if (w.capTime > 4) w.over = 'complete'; }
+      },
+      caption: function (w) { return [['Every bounce ', '#fff'], ['MULTIPLIES', '#5de6ff'], ['\nthe balls', '#fff']]; },
+      counter: function (w) { return 'Balls: ' + w.balls.length; }
+    },
+    rainbow: {
+      title: 'Rainbow Generations', blurb: 'Balls split in two on a bounce and each generation changes colour.',
+      cap: 640, gravity: 180, nseg: 0,
+      setup: function (w) { w.budget = 1; w.maxGen = 0; addBall(w, 0, -80, 300, 260, 20, { hue: 0, gen: 0 }); },
+      bounce: function (w, b) {
+        if (b.cool > 0 || w.budget < 1 || w.balls.length >= w.cap) return 0;
+        w.budget -= 1; b.cool = 0.6; b.gen++; var c = spawnNear(w, b, b.r0, (b.gen * 37) % 360);
+        if (c) { c.gen = b.gen; c.cool = 0.6; b.hue = (b.gen * 37) % 360; if (b.gen > w.maxGen) w.maxGen = b.gen; return 1; } return 0;
+      },
+      tick: function (w, dt) {
+        w.budget = Math.min(5, w.budget + dt * (1.2 + 0.2 * w.balls.length));
+        var rs = Math.max(0.35, 1 - w.balls.length / (w.cap * 1.3)); w.balls.forEach(function (b) { b.r = b.r0 * rs; if (b.cool > 0) b.cool -= dt; });
+        if (w.balls.length >= w.cap && !w.over) { w.capTime = (w.capTime || 0) + dt; if (w.capTime > 4) w.over = 'complete'; }
+      },
+      caption: function (w) { return [['Every bounce ', '#fff'], ['SPLITS', '#ffd84d'], [' a ball\nnew generation = new ', '#fff'], ['COLOR', '#ff6bd5']]; },
+      counter: function (w) { return 'Generation ' + (w.maxGen || 0) + ' · Balls: ' + w.balls.length; }
+    }
+  };
+
+  function addBall(w, x, y, vx, vy, r, o) {
+    o = o || {}; var b = { x: x, y: y, vx: vx, vy: vy, r: r, r0: r, hue: o.hue == null ? 20 : o.hue, gen: o.gen || 0, lead: !!o.lead, cool: 0, id: w.nextId++ };
+    w.balls.push(b); return b;
+  }
+  // new ball next to `b`, flying off with fresh random velocity (same speed scale)
+  function spawnNear(w, b, r, hue) {
+    if (w.balls.length >= w.cap) return null;
+    var a = w.rng() * 6.2832, sp = 230 + w.rng() * 260, off = b.r + r + 1;
+    var nx = b.x + Math.cos(a) * off, ny = b.y + Math.sin(a) * off, d = Math.hypot(nx, ny), lim = w.R - r - 1;
+    if (d > lim) { nx *= lim / d; ny *= lim / d; }
+    var nb = addBall(w, nx, ny, Math.cos(a) * sp, Math.sin(a) * sp, r, { hue: hue });
+    nb.r = (b.r0 ? r * (b.r / b.r0) : r);
+    return nb;
+  }
+  function growRed(w, n) {
+    for (var i = 0; i < n && w.redCount < w.nseg; i++) {
+      var idx;
+      if (w.flip++ % 2 === 0) { w.hi++; idx = w.hi % w.nseg; } else { w.lo--; idx = ((w.lo % w.nseg) + w.nseg) % w.nseg; }
+      if (!w.segs[idx]) { w.segs[idx] = 1; w.redCount++; } else { /* overlapped the other end: fill the next gap */ for (var j = 0; j < w.nseg; j++) if (!w.segs[j]) { w.segs[j] = 1; w.redCount++; break; } }
+    }
+  }
+
+  function createWorld(type, o) {
+    o = o || {}; var T = TYPES[type]; if (!T) throw new Error('unknown type ' + type);
+    var w = { type: type, T: T, rng: mulberry32(o.seed == null ? 1 : o.seed), R: o.R || 320, balls: [], events: [], time: 0, over: null, nextId: 1,
+      cap: o.cap || T.cap, g: T.gravity, nseg: T.nseg, segs: new Uint8Array(T.nseg || 1), redCount: 0, speed: o.speed || 1, bounces: 0 };
+    T.setup(w); return w;
+  }
+
+  // one fixed step
+  function step(w, dt) {
+    dt = dt || DT; var T = w.T, balls = w.balls, n = balls.length, i, b;
+    var maxR = 0;
+    for (i = 0; i < n; i++) {
+      b = balls[i]; b.vy += w.g * dt; b.x += b.vx * dt; b.y += b.vy * dt;
+      var sp = Math.hypot(b.vx, b.vy); if (sp > 900) { b.vx *= 900 / sp; b.vy *= 900 / sp; }
+      if (b.r > maxR) maxR = b.r;
+    }
+    // ball-ball (uniform grid)
+    if (n > 1) {
+      var cell = Math.max(4, maxR * 2), half = w.R + maxR + 2, cols = Math.ceil(half * 2 / cell) + 1, head = w._head && w._head.length === cols * cols ? w._head : (w._head = new Int32Array(cols * cols)), next = w._next && w._next.length >= n ? w._next : (w._next = new Int32Array(n + 256));
+      head.fill(-1);
+      for (i = 0; i < n; i++) { b = balls[i]; var cx = Math.floor((b.x + half) / cell), cy = Math.floor((b.y + half) / cell); cx = cx < 0 ? 0 : cx >= cols ? cols - 1 : cx; cy = cy < 0 ? 0 : cy >= cols ? cols - 1 : cy; b._c = cy * cols + cx; next[i] = head[b._c]; head[b._c] = i; }
+      for (i = 0; i < n; i++) {
+        b = balls[i]; var bc = b._c, bx = bc % cols, by = (bc - bx) / cols;
+        for (var oy = -1; oy <= 1; oy++) for (var ox = -1; ox <= 1; ox++) {
+          var nx2 = bx + ox, ny2 = by + oy; if (nx2 < 0 || ny2 < 0 || nx2 >= cols || ny2 >= cols) continue;
+          for (var j = head[ny2 * cols + nx2]; j !== -1; j = next[j]) {
+            if (j <= i) continue; var c2 = balls[j], dx = c2.x - b.x, dy = c2.y - b.y, rr = b.r + c2.r, d2 = dx * dx + dy * dy;
+            if (d2 >= rr * rr || d2 === 0) continue;
+            var d = Math.sqrt(d2), nx = dx / d, ny = dy / d, pen = (rr - d) / 2;
+            b.x -= nx * pen; b.y -= ny * pen; c2.x += nx * pen; c2.y += ny * pen;
+            var vr = (c2.vx - b.vx) * nx + (c2.vy - b.vy) * ny;
+            if (vr < 0) { var jj = -(1 + 0.92) * vr / 2; b.vx -= jj * nx; b.vy -= jj * ny; c2.vx += jj * nx; c2.vy += jj * ny; }
+          }
+        }
+      }
+    }
+    // ring wall
+    for (i = 0; i < n; i++) {
+      b = balls[i]; var dd = Math.hypot(b.x, b.y), lim = w.R - b.r;
+      if (dd > lim && dd > 0) {
+        var wx = b.x / dd, wy = b.y / dd; b.x = wx * lim; b.y = wy * lim;
+        var vn = b.vx * wx + b.vy * wy;
+        if (vn > 0) {
+          b.vx -= 2 * vn * wx; b.vy -= 2 * vn * wy;
+          if (vn > 45) {
+            var ang = Math.atan2(b.y, b.x), seg = w.nseg ? Math.floor(((ang + Math.PI) / 6.2831853) * w.nseg) % w.nseg : 0, made = T.bounce(w, b, seg, vn) || 0;
+            w.bounces++; w.events.push({ t: w.time, ang: ang, seg: seg, hit: w.nseg ? w.segs[seg] : 0, impact: Math.min(1, vn / 500), hue: b.hue, spawned: made, lead: b.lead, x: b.x, y: b.y });
+          }
+        }
+      }
+    }
+    if (T.tick) T.tick(w, dt);
+    w.time += dt;
+  }
+  function advance(w, seconds) { var n = Math.round(seconds / DT); for (var i = 0; i < n; i++) step(w, DT); }
+
+  // ---- melody ---------------------------------------------------------------------------------
+  function melodyFromNotes(list) { // list of {midi, raw}
+    var out = [];
+    (list || []).forEach(function (n) { var m = n.raw != null ? n.raw : n.midi; if (m != null) out.push(foldXylo(m)); });
+    return out;
+  }
+  // Steady cadence: a bounce only sounds the next melody note if enough time has passed.
+  function createPlayer(melody, minGap) {
+    var i = 0, last = -1e9, gap = minGap || 0.11;
+    return { next: function (t) { if (!melody.length || t - last < gap) return null; last = t; var m = melody[i % melody.length]; i++; return m; }, index: function () { return i; } };
+  }
+  var ODE = [[64,1],[64,1],[65,1],[67,1],[67,1],[65,1],[64,1],[62,1],[60,1],[60,1],[62,1],[64,1],[64,1.5],[62,.5],[62,2],[64,1],[64,1],[65,1],[67,1],[67,1],[65,1],[64,1],[62,1],[60,1],[60,1],[62,1],[64,1],[62,1.5],[60,.5],[60,2]];
+  function demoMelody() { return ODE.map(function (p) { return foldXylo(p[0] + 12); }); }
+
+  return { DT: DT, TYPES: TYPES, createWorld: createWorld, step: step, advance: advance, mulberry32: mulberry32, foldXylo: foldXylo, melodyFromNotes: melodyFromNotes, createPlayer: createPlayer, demoMelody: demoMelody, XY_LOW: XY_LOW, XY_HIGH: XY_HIGH };
+});

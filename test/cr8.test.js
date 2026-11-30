@@ -1,0 +1,43 @@
+const assert = require('assert');
+const C = require('../public/2dcr8/core.js');
+
+// melody helpers
+assert.strictEqual(C.foldXylo(60), 72); assert.strictEqual(C.foldXylo(100), 88); assert.ok(C.foldXylo(55) >= 72 && C.foldXylo(55) <= 96);
+assert.deepStrictEqual(C.melodyFromNotes([{ midi: 40, raw: 62 }, { midi: 50, raw: null }, { midi: null }]), [74, 62 + 12 * 2 > 96 ? 50 : C.foldXylo(50)].slice(0, 2));
+const pl = C.createPlayer([72, 74, 76], 0.1);
+assert.strictEqual(pl.next(0), 72); assert.strictEqual(pl.next(0.05), null); assert.strictEqual(pl.next(0.11), 74); assert.strictEqual(pl.next(0.3), 76); assert.strictEqual(pl.next(0.5), 72);
+assert.ok(C.demoMelody().length >= 20 && C.demoMelody().every(m => m >= 72 && m <= 96));
+
+function run(type, seed, maxSec) {
+  const w = C.createWorld(type, { seed });
+  let t = 0, peak = 0, events = 0, maxOut = 0;
+  while (t < maxSec && !w.over) {
+    for (let i = 0; i < 60; i++) { C.step(w, C.DT); }
+    t += 0.5; peak = Math.max(peak, w.balls.length);
+    w.balls.forEach(b => { const d = Math.hypot(b.x, b.y) + b.r - w.R; if (d > maxOut) maxOut = d; if (!isFinite(b.x) || !isFinite(b.y)) throw new Error('NaN position'); });
+    events += w.events.length; w.events.length = 0;
+  }
+  return { w, t, peak, events, maxOut };
+}
+for (const type of Object.keys(C.TYPES)) {
+  const res = [];
+  for (const seed of [1, 2, 3]) {
+    const r = run(type, seed, 150);
+    assert.ok(r.maxOut < 1.5, type + ' stays inside ring: ' + r.maxOut);
+    assert.ok(r.peak <= C.TYPES[type].cap, 'cap respected');
+    assert.ok(r.w.over === 'complete', type + ' seed ' + seed + ' completes (t=' + r.t + ', balls ' + r.w.balls.length + ', red ' + r.w.redCount + ')');
+    assert.ok(r.t >= 12 && r.t <= 120, type + ' pace ' + r.t + 's (ADHD-friendly: not instant, not endless)');
+    assert.ok(r.events > 50, 'lots of bounces: ' + r.events);
+    res.push(Math.round(r.t) + 's/' + r.peak);
+  }
+  console.log(type, 'complete in', res.join(' '));
+}
+// red zone semantics
+{
+  const w = C.createWorld('redzone', { seed: 5 });
+  assert.strictEqual(w.redCount, 14); const before = w.balls.length;
+  const b = w.balls[0]; const seg = w.lo % w.nseg; assert.ok(w.segs[seg]);
+  const made = C.TYPES.redzone.bounce(w, b, seg, 300); assert.strictEqual(made, 3); assert.strictEqual(w.balls.length, before + 3); assert.strictEqual(w.redCount, 15);
+  const off = (w.hi + 40) % w.nseg; assert.strictEqual(w.segs[off], 0); assert.strictEqual(C.TYPES.redzone.bounce(w, b, off, 300), 0);
+}
+console.log('2dcr8 core ok');
