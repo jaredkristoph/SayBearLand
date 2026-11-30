@@ -65,6 +65,7 @@
   var meshes = {};
   function buildObstacle(o) {
     var gr = new T.Group(), x = LX[o.lane];
+    if (o.look === 'fence') { return buildFence(o); }
     if (o.kind === 'block') { var b = new T.Mesh(new T.BoxGeometry(2.0, 2.5, 1.6), blockMat); b.position.y = 1.25; gr.add(b); var cap = new T.Mesh(new T.BoxGeometry(2.1, 0.18, 1.7), wallMat); cap.position.y = 2.55; gr.add(cap); var ivy = new T.Mesh(new T.PlaneGeometry(2, 1.6), ivyMat); ivy.position.set(0, 1.3, 0.82); gr.add(ivy); }
     else if (o.kind === 'low') { var l = new T.Mesh(new T.BoxGeometry(2.0, 0.85, 0.8), blockMat); l.position.y = 0.425; gr.add(l); var tp = new T.Mesh(new T.BoxGeometry(2.1, 0.1, 0.9), wallMat); tp.position.y = 0.9; gr.add(tp); }
     else if (o.kind === 'pit') { return buildPit(o); }
@@ -81,6 +82,14 @@
     [-1, 1].forEach(function (sz) { var lip = new T.Mesh(new T.BoxGeometry(2.6, 0.16, 0.28), lipMat); lip.position.set(0, 0.04, sz * (len / 2 + 0.05)); gr.add(lip); });
     [-1, 1].forEach(function (sx) { var side = new T.Mesh(new T.PlaneGeometry(len, 1.6), new T.MeshBasicMaterial({ color: 0x0a0c09, side: T.DoubleSide, fog: false })); side.rotation.y = Math.PI / 2; side.position.set(sx * 1.25, -0.77, 0); gr.add(side); });
     gr.position.set(LX[o.lane], 0, -(o.d + len / 2)); return gr;
+  }
+  var woodMat = new T.MeshStandardMaterial({ color: 0x8a6a42, roughness: 0.9 }), woodDark = new T.MeshStandardMaterial({ color: 0x5e4528, roughness: 0.95 });
+  function buildFence(o) {
+    var gr = new T.Group(), post = new T.BoxGeometry(0.22, 1.9, 0.22);
+    [-1.2, 0, 1.2].forEach(function (x, i) { var p = new T.Mesh(post, woodDark); p.position.set(x, 0.95, 0); p.rotation.z = (i - 1) * 0.04; gr.add(p); });
+    [0.55, 1.05, 1.5].forEach(function (y, i) { var r = new T.Mesh(new T.BoxGeometry(2.6, 0.2, 0.12), woodMat); r.position.set(0, y, 0.14); r.rotation.z = (i - 1) * 0.03; gr.add(r); });
+    var br = new T.Mesh(new T.BoxGeometry(0.14, 1.9, 0.1), woodMat); br.position.set(0, 1.0, 0.22); br.rotation.z = 0.95; gr.add(br);
+    gr.position.set(LX[o.lane], 0, -(o.d + o.len / 2)); return gr;
   }
   var ironMat = new T.MeshStandardMaterial({ color: 0x3b3f45, roughness: 0.45, metalness: 0.7 }), PIV = 7.6, ROPE = 6.5;
   function buildWrecker(o) {
@@ -297,7 +306,7 @@
       if (mode !== 'attract') runT += dt;
     }
     s.ev.forEach(function (e) { if (mode !== 'attract') sfx(e, clock); if (e.t === 'coin') popT = 1; if (e.t === 'crash') { shake = 1; } });
-    var crashed = s.ev.some(function (e) { return e.t === 'crash'; }), won = s.ev.some(function (e) { return e.t === 'finish'; }), ck = ''; s.ev.forEach(function (e) { if (e.t === 'crash') ck = e.kind; }); s.ev.length = 0;
+    var crashed = s.ev.some(function (e) { return e.t === 'crash'; }), won = s.ev.some(function (e) { return e.t === 'finish'; }), ck = ''; s.ev.forEach(function (e) { if (e.t === 'crash') ck = e.look || e.kind; }); s.ev.length = 0;
     if ((crashed || won) && (mode === 'play' || mode === 'bot')) { mode = 'over'; over = { score: C.score(s), win: won, kind: ck }; overT = 0; if (recording) setTimeout(stopRec, 2600); }
     if (won && mode === 'attract') newRun(null, 'attract');
     if (mode === 'over' && over && over.win) C.step(s, dt);
@@ -327,13 +336,12 @@
     text('SCORE', PX + 22, PY + 26, 20, '#c9d6c3', 'left', 700);
     g.save(); g.translate(PX + 248, PY + 64); g.scale(pop, pop); text(String(sc), 0, 0, 62, '#fff', 'right'); g.restore();
     text('● ' + s.coinN + (s.finishD && s.ending === 'finish' ? '' : ''), PX + 22, PY + 96, 20, '#ffe27a', 'left', 700);
-    if (s.finishD && mode !== 'attract') { var pr = Math.min(1, s.dist / s.finishD); rr(PX, PY + 120, 268, 10, 5); g.fillStyle = 'rgba(10,14,10,.55)'; g.fill(); rr(PX, PY + 120, Math.max(10, 268 * pr), 10, 5); g.fillStyle = s.ending === 'hit' ? '#ff6a5a' : '#7bd96b'; g.fill(); }
     if (hint > 0 && !recording && mode !== 'over' && mode !== 'attract') { g.globalAlpha = Math.min(1, hint); text('← → dodge   ↑ jump   ↓ slide', W / 2, H - 200, 34, '#fff', 'center', 700); g.globalAlpha = 1; }
     if (mode === 'attract') {
       g.fillStyle = 'rgba(0,0,0,.35)'; g.fillRect(0, 0, W, H); text('MAZE RUN', W / 2, 400, 96, '#ffd24a', 'center'); text('tap, swipe or press Space', W / 2, 480, 34, '#fff', 'center', 700);     }
     if (mode === 'over') {
       var a = Math.min(1, overT * 2.5); g.fillStyle = over.win ? 'rgba(255,240,170,' + (0.18 * a) + ')' : 'rgba(120,10,10,' + (0.28 * a) + ')'; g.fillRect(0, 0, W, H); g.globalAlpha = a;
-      var kinds = { pit: 'FELL IN THE HOLE', wrecker: 'SMASHED!', boulder: 'FLATTENED!', block: 'BUMPED!', low: 'TRIPPED!', high: 'BONK!' }, ttl = over.win ? 'YOU MADE IT!' : (kinds[over.kind] || 'CRASHED');
+      var kinds = { pit: 'FELL IN THE HOLE', wrecker: 'SMASHED!', boulder: 'FLATTENED!', block: 'BUMPED!', fence: 'HIT THE FENCE!', low: 'TRIPPED!', high: 'BONK!' }, ttl = over.win ? 'YOU MADE IT!' : (kinds[over.kind] || 'CRASHED');
       text(ttl, W / 2, 470, over.win ? 84 : 72, over.win ? '#7bd96b' : '#ff6a5a', 'center'); text('score ' + over.score, W / 2, 570, 58, '#fff', 'center'); text('● ' + s.coinN + ' coins', W / 2, 640, 36, '#ffd24a', 'center'); if (!recording) text('tap or press Space to run again', W / 2, 720, 30, '#fff', 'center', 700); g.globalAlpha = 1;
     }
   }

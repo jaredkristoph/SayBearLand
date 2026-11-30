@@ -31,8 +31,8 @@ for (const T of [15, 30, 60]) for (const seed of [1, 2, 3, 4]) {
   let s = M.create(seed, { finishT: T, ending: 'finish' }), t = 0;
   while (!s.won && !s.dead && t < T + 10) { M.bot(s); M.step(s, 1 / 60); t += 1 / 60; }
   assert.ok(s.won && !s.dead, 'finish reached T ' + T + ' seed ' + seed); assert.ok(Math.abs(t - T) < 0.6, 'finish time ' + t); assert.strictEqual(s.coinMiss, 0);
-  s = M.create(seed, { finishT: T, ending: 'hit' }); t = 0;
+  for (const doom of ['fence', 'cliff', 'boulder']) { s = M.create(seed, { finishT: T, ending: 'hit', doom }); t = 0;
   while (!s.dead && !s.won && t < T + 10) { M.bot(s); M.step(s, 1 / 60); t += 1 / 60; }
-  assert.ok(s.dead && !s.won, 'hit ending crashes T ' + T + ' seed ' + seed); assert.ok(Math.abs(t - T) < 0.6, 'hit time ' + t); assert.strictEqual(s.coinMiss, 0);
+  assert.ok(s.dead && !s.won, 'hit ending ' + doom + ' crashes T ' + T + ' seed ' + seed); assert.ok(Math.abs(t - T) < 0.6, 'hit time ' + t + ' ' + doom); assert.strictEqual(s.coinMiss, 0); }
 }
 console.log('mazerun core ok', Object.keys(seen).join(',') || '');

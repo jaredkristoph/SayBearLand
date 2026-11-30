@@ -21,7 +21,12 @@
   function create(seed, opt) {
     opt = opt || {}; PROF = PROFS[opt.speed] || PROFS.normal;
     var s = { rng: mulberry32(seed == null ? 1 : seed), dist: 0, speed: speedAt(0), lane: 1, x: 0, y: 0, vy: 0, slide: 0, slideQ: false, obstacles: [], coins: [], rowList: [], genD: 34, lastEnd: 20, nid: 1, rows: 0, coinN: 0, coinGen: 0, coinMiss: 0, dead: false, won: false, winT: 0, fell: false, time: 0, ev: [], finishD: 0, ending: 'finish', genDone: false };
-    if (opt.finishT > 0) { s.finishD = distAtTime(opt.finishT); s.ending = opt.ending === 'hit' ? 'hit' : 'finish'; }
+    if (opt.finishT > 0) { s.finishD = distAtTime(opt.finishT); s.ending = opt.ending === 'hit' ? 'hit' : 'finish';
+      if (s.ending === 'hit') { // the finale: a fence across the corridor, a cliff, or a boulder, picked at random
+        var dr = mulberry32((seed == null ? 1 : seed) * 7 + 13), dk = opt.doom || ['fence', 'cliff', 'boulder'][Math.floor(dr() * 3)]; s.doom = dk;
+        if (dk === 'fence') for (var fi = 0; fi < 3; fi++) addObs(s, s.finishD, fi, 'block', { look: 'fence' });
+        else if (dk === 'cliff') for (var ci = 0; ci < 3; ci++) addObs(s, s.finishD - 1, ci, 'pit', { len: 5, doom: true });
+      } }
     fill(s); return s;
   }
   function fill(s) { while (!s.genDone && s.genD < s.dist + 170) addRow(s); }
@@ -40,7 +45,7 @@
     var rng = s.rng, kind = pickKind(s), v0 = speedAt(s.genD), diff = Math.min(1, s.genD / 1200), i;
     var gap = Math.max(20, v0 * 1.0) + rng() * 8; if (kind === 'boulder') gap = Math.max(gap, 58 + rng() * 6);
     var d = s.genD + gap, v = speedAt(d), len, allowed = [1, 1, 1], laneKind = ['none', 'none', 'none'], objs = [];
-    if (s.finishD && d > s.finishD - 55) { s.genDone = true; return; }
+    if (s.finishD && d > s.finishD - 60) { s.genDone = true; return; }
     s.genD = d; s.rows++;
     if (kind === 'block') {
       len = LEN.block; var two = rng() < 0.3 + diff * 0.35, free = Math.floor(rng() * 3), bl = Math.floor(rng() * 3);
@@ -79,13 +84,13 @@
   function jump(s) { if (s.dead || s.won) return; if (s.y <= 0.001 && s.vy <= 0) { s.vy = JUMP_V; s.slide = 0; s.ev.push({ t: 'jump' }); } }
   function slide(s) { if (s.dead || s.won) return; if (s.y > 0.001) { s.vy = Math.min(s.vy, -16); s.slideQ = true; } else if (s.slide <= 0) { s.slide = SLIDE_T; s.ev.push({ t: 'slide' }); } }
 
-  function kill(s, kind) { s.dead = true; if (kind === 'pit') s.fell = true; s.ev.push({ t: 'crash', kind: kind }); }
+  function kill(s, kind, look) { s.dead = true; if (kind === 'pit') s.fell = true; s.ev.push({ t: 'crash', kind: kind, look: look }); }
 
   function step(s, dt) {
     if (s.dead) return;
     s.time += dt;
     if (s.won) { s.winT += dt; s.speed = Math.max(0, s.speed - 42 * dt); s.dist += s.speed * dt; var dxw = LANE_X[1] - s.x; s.x += clamp(dxw, -LANE_SPEED * dt, LANE_SPEED * dt); if (s.y > 0 || s.vy > 0) { s.vy -= GRAV * dt; s.y += s.vy * dt; if (s.y <= 0) { s.y = 0; s.vy = 0; } } if (s.slide > 0) s.slide = Math.max(0, s.slide - dt); return; }
-    if (s.finishD && s.ending === 'hit' && !s.doomed && s.finishD - s.dist < 46) { s.doomed = true; addObs(s, s.finishD, s.lane, 'block'); }
+    if (s.doom === 'boulder' && !s.doomed && s.finishD - s.dist < 70) { s.doomed = true; var vv = speedAt(s.finishD); addObs(s, s.finishD + BOULDER_ON - BOULDER_ON * vv / (vv + BOULDER_V), s.lane, 'boulder', { bd: s.finishD + BOULDER_ON - BOULDER_ON * vv / (vv + BOULDER_V), on: false }); }
     var pd = s.dist; s.speed = speedAt(s.dist); s.dist += s.speed * dt;
     var dx = LANE_X[s.lane] - s.x; s.x += clamp(dx, -LANE_SPEED * dt, LANE_SPEED * dt);
     if (s.y > 0 || s.vy > 0) { s.vy -= GRAV * dt; s.y += s.vy * dt; if (s.y <= 0) { s.y = 0; s.vy = 0; s.ev.push({ t: 'land' }); if (s.slideQ) { s.slideQ = false; s.slide = SLIDE_T; s.ev.push({ t: 'slide' }); } } }
@@ -107,7 +112,7 @@
       if (o.d > s.dist + 0.3 || o.d + o.len < pd - 0.3) continue;
       if (Math.abs(s.x - LANE_X[o.lane]) >= 1.0) continue;
       if (o.kind === 'pit') { if (s.y < 0.35 && s.dist > o.d + 0.35 && s.dist < o.d + o.len - 0.35) { kill(s, 'pit'); return; } continue; }
-      if (o.kind === 'block' || (o.kind === 'low' && s.y < 0.85) || (o.kind === 'high' && s.slide <= 0)) { kill(s, o.kind); return; }
+      if (o.kind === 'block' || (o.kind === 'low' && s.y < 0.85) || (o.kind === 'high' && s.slide <= 0)) { kill(s, o.kind, o.look); return; }
     }
     for (i = 0; i < s.coins.length; i++) {
       c = s.coins[i]; if (c.got || c.d < pd - 0.9 || c.d > s.dist + 0.9) continue;
