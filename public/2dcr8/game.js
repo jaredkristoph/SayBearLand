@@ -197,7 +197,8 @@
     if (w.nseg) {
       g.globalAlpha = 0.16; g.strokeStyle = P.ring; g.beginPath(); g.arc(0, 0, w.R * k + rw / 2, 0, 6.2832); g.stroke(); g.globalAlpha = 1;
       var N = w.nseg, i0 = 0, a = -Math.PI, da = 6.2831853 / N; g.shadowColor = P.ring; g.shadowBlur = 18 + pulse * 22; g.strokeStyle = P.ring;
-      var i = 0; while (i < N) { if (w.segs[i]) { var j = i; while (j < N && w.segs[j]) j++; g.beginPath(); g.arc(0, 0, w.R * k + rw / 2, a + i * da, a + j * da); g.stroke(); i = j; } else i++; }
+      var i = 0; if (T.segColors) { g.shadowBlur = 10 + pulse * 18; for (i = 0; i < N; i++) if (w.segs[i]) { var t01 = (w.segs[i] - 1) / 254; g.strokeStyle = P.hr ? 'hsl(' + (P.hr[0] + t01 * (P.hr[1] - P.hr[0])) + ',92%,58%)' : P.ring; g.shadowColor = g.strokeStyle; g.beginPath(); g.arc(0, 0, w.R * k + rw / 2, a + i * da, a + (i + 1) * da + 0.012); g.stroke(); } i = N; }
+      while (i < N) { if (w.segs[i]) { var j = i; while (j < N && w.segs[j]) j++; g.beginPath(); g.arc(0, 0, w.R * k + rw / 2, a + i * da, a + j * da); g.stroke(); i = j; } else i++; }
       g.shadowBlur = 0;
     } else {
       var rc = P.cyc ? 'hsl(' + hueBase + ',90%,58%)' : P.ring; g.shadowColor = rc; g.shadowBlur = 20 + pulse * 25; g.strokeStyle = rc; g.beginPath(); g.arc(0, 0, w.R * k + rw / 2, 0, 6.2832); g.stroke(); g.shadowBlur = 0;
@@ -220,7 +221,7 @@
     var txt = T.counter(w), sz = L.cntSize * (1 + 0.12 * popT); g.font = '800 ' + sz + 'px "Trebuchet MS",sans-serif'; var mw = g.measureText(txt).width, lim = cfg.fmt === 'h' ? W * 0.3 : W * 0.94; if (mw > lim) { sz = sz * lim / mw; g.font = '800 ' + sz + 'px "Trebuchet MS",sans-serif'; } g.textAlign = L.cntAlign; g.textBaseline = 'middle'; g.fillStyle = '#000'; g.fillText(txt, L.cntX + 3, L.cntY + 3); g.fillStyle = '#fff'; g.fillText(txt, L.cntX, L.cntY);
     var prog = w.nseg ? w.redCount / w.nseg : Math.min(1, w.balls.length / w.cap), bw = Math.min(W * 0.7, 520), bx = cfg.fmt === 'h' ? L.cntX - bw : (W - bw) / 2;
     g.fillStyle = 'rgba(255,255,255,.12)'; g.fillRect(bx, L.barY, bw, 10); g.fillStyle = w.nseg ? P.ring : P.ball; g.fillRect(bx, L.barY, bw * prog, 10);
-    if (w.over) { g.globalAlpha = Math.min(1, 0.4 + flash); var msg = { redzone: '100% RED!', multiply: 'MAX BALLS!', rainbow: 'RAINBOW!' }[w.type]; g.font = '900 ' + Math.round(W * (cfg.fmt === 'h' ? 0.07 : 0.14)) + 'px "Trebuchet MS",sans-serif'; g.textAlign = 'center'; g.fillStyle = '#000'; g.fillText(msg, L.cx + 4, L.cy + 4); g.fillStyle = '#ffe24d'; g.fillText(msg, L.cx, L.cy); g.globalAlpha = 1; }
+    if (w.over) { g.globalAlpha = Math.min(1, 0.4 + flash); var msg = { redzone: '100% RED!', multiply: 'MAX BALLS!', rainbow: 'RAINBOW!', doubleup: 'x' + w.balls.length + '!', fillcircle: 'FULLY LIT!' }[w.type]; g.font = '900 ' + Math.round(W * (cfg.fmt === 'h' ? 0.07 : 0.14)) + 'px "Trebuchet MS",sans-serif'; g.textAlign = 'center'; g.fillStyle = '#000'; g.fillText(msg, L.cx + 4, L.cy + 4); g.fillStyle = '#ffe24d'; g.fillText(msg, L.cx, L.cy); g.globalAlpha = 1; }
   }
   function loop(ts) { var dt = Math.min(0.05, (ts - last) / 1000 || 0.016); last = ts; frame(dt); requestAnimationFrame(loop); }
 

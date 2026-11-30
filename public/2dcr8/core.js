@@ -69,8 +69,48 @@
       },
       caption: function (w) { return [['Every bounce ', '#fff'], ['SPLITS', '#ffd84d'], [' a ball\nnew generation = new ', '#fff'], ['COLOR', '#ff6bd5']]; },
       counter: function (w) { return 'Generation ' + (w.maxGen || 0) + ' · Balls: ' + w.balls.length; }
+    },
+    doubleup: {
+      title: 'Double Up', blurb: 'One big ball. Every bounce clones it, so the count doubles again and again.',
+      cap: 512, gravity: 200, nseg: 0,
+      setup: function (w) { w.maxGen = 0; addBall(w, 0, -90, 320, 180, 28, { hue: 0, gen: 0 }); },
+      bounce: function (w, b) {
+        if (b.cool > 0 || w.balls.length >= w.cap) return 0;
+        b.cool = 0.9; b.gen++; var hu = (b.gen * 31) % 360, c = spawnNear(w, b, b.r0, hu);
+        if (c) { c.gen = b.gen; c.cool = 0.9; b.hue = hu; if (b.gen > w.maxGen) w.maxGen = b.gen; return 1; } return 0;
+      },
+      tick: function (w, dt) {
+        var rs = Math.max(0.28, 1 - w.balls.length / (w.cap * 1.15)); w.balls.forEach(function (b) { b.r = b.r0 * rs; if (b.cool > 0) b.cool -= dt; });
+        if (w.balls.length >= w.cap && !w.over) { w.capTime = (w.capTime || 0) + dt; if (w.capTime > 3) w.over = 'complete'; }
+      },
+      caption: function (w) { return [['Every bounce ', '#fff'], ['DOUBLES', '#ffd84d'], ['\nthe balls', '#fff']]; },
+      counter: function (w) { return 'x' + w.balls.length; }
+    },
+    fillcircle: {
+      title: 'Fill the Ring', blurb: 'Every bounce paints the ring in rainbow colours and adds a ball, until it is fully lit.',
+      cap: 240, gravity: 120, nseg: 120, segColors: true,
+      setup: function (w) {
+        w.budget = 1; w.since = 0;
+        addBall(w, 0, -60, 340, 160, 14, { lead: true, hue: 95 });
+        for (var k = 0; k < 3; k++) addBall(w, (w.rng() - .5) * 120, (w.rng() - .5) * 120, (w.rng() - .5) * 560, (w.rng() - .5) * 560, 9, { hue: 200 });
+      },
+      bounce: function (w, b, seg) {
+        if (w.segs[seg]) return 0;
+        var made = paintSeg(w, seg - 1) + paintSeg(w, seg) + paintSeg(w, seg + 1);
+        if (!made) return 0; w.since = 0;
+        if (w.budget >= 1 && w.balls.length < w.cap) { w.budget -= 1; return spawnNear(w, b, 9, (seg / w.nseg) * 360) ? 1 : 0; }
+        return 0;
+      },
+      tick: function (w, dt) {
+        w.budget = Math.min(4, w.budget + dt * (1.1 + 0.05 * w.balls.length)); w.since += dt;
+        if (w.since > 1.4 && !w.over) { w.since = 0.9; var s = Math.floor(w.rng() * w.nseg); for (var j = 0; j < w.nseg; j++) if (paintSeg(w, s + j)) break; }
+        if (w.redCount >= w.nseg && !w.over) w.over = 'complete';
+      },
+      caption: function (w) { return [['Every bounce ', '#fff'], ['PAINTS', '#ff6bd5'], [' the ring\nuntil it is fully ', '#fff'], ['LIT', '#ffd84d']]; },
+      counter: function (w) { return 'Lit: ' + Math.round(100 * w.redCount / w.nseg) + '%  ·  Balls: ' + w.balls.length; }
     }
   };
+  function paintSeg(w, s) { s = ((s % w.nseg) + w.nseg) % w.nseg; if (w.segs[s]) return 0; w.segs[s] = 1 + Math.floor(s * 254 / w.nseg); w.redCount++; return 1; }
 
   function addBall(w, x, y, vx, vy, r, o) {
     o = o || {}; var b = { x: x, y: y, vx: vx, vy: vy, r: r, r0: r, hue: o.hue == null ? 20 : o.hue, gen: o.gen || 0, lead: !!o.lead, cool: 0, id: w.nextId++ };
