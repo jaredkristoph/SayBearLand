@@ -168,8 +168,19 @@
   function demoDurs() { return ODE.map(function (p) { return p[1]; }); }
   // Steady cadence: a bounce only sounds the next melody note if enough time has passed.
   function createPlayer(melody, minGap, durs) {
-    var i = 0, last = -1e9, gap = minGap || 0.11, need = gap;
-    return { next: function (t) { if (!melody.length || t - last < need) return null; last = t; var k = i % melody.length, m = melody[k]; need = gap * (durs && durs[k] ? durs[k] : 1); i++; return m; }, index: function () { return i; }, setGap: function (g) { gap = g; } };
+    var i = 0, last = -1e9, gap = minGap || 0.11, need = gap, dens = 1, gm = 1;
+    function hash(k) { return (((k + 1) * 2654435761) >>> 0) % 1000 / 1000; }
+    return {
+      next: function (t) {
+        if (!melody.length || t - last < need) return null;
+        last = t; var k = i % melody.length, m = melody[k]; need = gap * gm * (durs && durs[k] ? durs[k] : 1); i++;
+        if (dens < 1 && hash(i) >= dens && i > 1) return null; // silent step: time passes, tune thins out
+        return m;
+      },
+      index: function () { return i; }, setGap: function (g) { gap = g; },
+      setReveal: function (p) { p = Math.max(0, Math.min(1, p)); dens = 0.3 + 0.7 * p; gm = 1.6 - 0.6 * p; }, // p: 0 sparse+slow .. 1 full tune
+      clearReveal: function () { dens = 1; gm = 1; }
+    };
   }
   var ODE = [[64,1],[64,1],[65,1],[67,1],[67,1],[65,1],[64,1],[62,1],[60,1],[60,1],[62,1],[64,1],[64,1.5],[62,.5],[62,2],[64,1],[64,1],[65,1],[67,1],[67,1],[65,1],[64,1],[62,1],[60,1],[60,1],[62,1],[64,1],[62,1.5],[60,.5],[60,2]];
   function demoMelody() { return ODE.map(function (p) { return foldXylo(p[0] + 12); }); }

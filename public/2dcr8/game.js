@@ -6,7 +6,7 @@
   var cv = $('cv'), g = cv.getContext('2d');
   var FORMATS = { v: { W: 720, H: 1280 }, s: { W: 720, H: 720 }, h: { W: 1280, H: 720 } };
   var GAPS = { 0.35: 0.85, 0.5: 0.5, 0.85: 0.34, 1.3: 0.2 };
-  var cfg = { type: 'redzone', fmt: 'v', speed: 0.5, vol: 0.8, under: false, pal: 'fire', shape: 'circle', size: 1, cBall: null, cRing: null, cBg: null };
+  var cfg = { type: 'redzone', fmt: 'v', speed: 0.5, vol: 0.8, under: false, reveal: false, pal: 'fire', shape: 'circle', size: 1, cBall: null, cRing: null, cBg: null };
   var PALS = { fire: { ball: '#ff6a4d', ring: '#ff6a4d', lead: '#b6f23a', bg: '#050507', hr: [0, 60] }, ocean: { ball: '#3ad0ff', ring: '#3a8bff', lead: '#fff27a', bg: '#03070d', hr: [170, 240] }, neon: { ball: '#ff3df0', ring: '#b84dff', lead: '#3dffb0', bg: '#07040d', hr: [270, 330] }, candy: { ball: '#ff8fc8', ring: '#ff5fa8', lead: '#7af0ff', bg: '#10060c', hr: [300, 360] }, forest: { ball: '#5dff8a', ring: '#2ecc71', lead: '#ffd84d', bg: '#030a05', hr: [90, 160] }, rainbow: { ball: '#ffd84d', ring: '#ff6a4d', lead: '#ffffff', bg: '#050507', hr: [0, 360], cyc: true }, mono: { ball: '#ffffff', ring: '#cfcfcf', lead: '#ffd84d', bg: '#000000', hr: null } };
   try { var sv = JSON.parse(localStorage.getItem('2dcr8') || '{}'); ['type', 'fmt'].forEach(function (k) { if (sv[k]) cfg[k] = sv[k]; }); if (sv.speed) cfg.speed = sv.speed >= 1.2 ? 1.3 : sv.speed >= 0.8 ? 0.85 : sv.speed <= 0.4 ? 0.35 : 0.5; ['pal', 'shape', 'size', 'cBall', 'cRing', 'cBg'].forEach(function (k) { if (sv[k] != null) cfg[k] = sv[k]; }); } catch (e) {}
   function save() { try { localStorage.setItem('2dcr8', JSON.stringify({ type: cfg.type, fmt: cfg.fmt, speed: cfg.speed, pal: cfg.pal, shape: cfg.shape, size: cfg.size, cBall: cfg.cBall, cRing: cfg.cRing, cBg: cfg.cBg })); } catch (e) {} }
@@ -75,6 +75,7 @@
   [].forEach.call(document.querySelectorAll('#fmt button'), function (b) { b.classList.toggle('on', b.dataset.f === cfg.fmt); b.onclick = function () { cfg.fmt = b.dataset.f; [].forEach.call(document.querySelectorAll('#fmt button'), function (x) { x.classList.toggle('on', x === b); }); save(); applyFormat(); }; });
   [].forEach.call(document.querySelectorAll('#spd button'), function (b) { b.classList.toggle('on', +b.dataset.s === cfg.speed); b.onclick = function () { cfg.speed = +b.dataset.s; [].forEach.call(document.querySelectorAll('#spd button'), function (x) { x.classList.toggle('on', x === b); }); if (player) player.setGap(GAPS[cfg.speed] || 0.34); save(); }; });
   $('vol').oninput = function () { cfg.vol = this.value / 100; if (master) master.gain.value = cfg.vol; };
+  $('reveal').onchange = function () { cfg.reveal = this.checked; if (player && !cfg.reveal) player.clearReveal(); };
   $('under').onchange = function () { cfg.under = this.checked; };
   function pal() { var p = PALS[cfg.pal] || PALS.fire; return { ball: cfg.cBall || p.ball, ring: cfg.cRing || p.ring, lead: p.lead, bg: cfg.cBg || p.bg, hr: cfg.cBall ? null : p.hr, cyc: p.cyc && !cfg.cRing }; }
   var palEl = $('pals'); Object.keys(PALS).forEach(function (k) { var b = document.createElement('button'); b.className = 'sw' + (k === cfg.pal ? ' on' : ''); b.title = k; b.style.background = 'linear-gradient(135deg,' + PALS[k].ball + ',' + PALS[k].ring + ')'; b.onclick = function () { cfg.pal = k; cfg.cBall = cfg.cRing = cfg.cBg = null; syncStyle(); save(); }; b.dataset.k = k; palEl.appendChild(b); });
@@ -145,7 +146,8 @@
     if (!world) return;
     var w = world;
     if (!w.over) {
-      acc += dt * cfg.speed; var n = 0;
+      var prog0 = w.nseg ? w.redCount / w.nseg : Math.min(1, w.balls.length / w.cap), rv = cfg.reveal ? Math.min(1, prog0 * 1.25) : 1; if (cfg.reveal) player.setReveal(rv);
+      acc += dt * cfg.speed * (cfg.reveal ? 0.55 + 0.45 * rv : 1); var n = 0;
       while (acc >= C.DT && n < 16) { C.step(w, C.DT); acc -= C.DT; n++; }
       if (n === 16) acc = 0;
     } else {
@@ -229,6 +231,6 @@
     start: function (type, o) { o = o || {}; cfg.type = type; if (o.fmt) { cfg.fmt = o.fmt; applyFormat(); } if (o.speed) cfg.speed = o.speed; if (o.pal) cfg.pal = o.pal; if (o.shape) cfg.shape = o.shape; if (o.size) cfg.size = o.size; restart({ seed: o.seed }); },
     advance: function (sec) { var n = Math.round(sec * 60); for (var i = 0; i < n; i++) frame(1 / 60); },
     info: function () { return { type: world.type, balls: world.balls.length, red: world.redCount, over: world.over, time: world.time, notes: notesPlayed, bounces: world.bounces }; },
-    setMelody: function (m) { melody = m; durs = null; }
+    setReveal: function (v) { cfg.reveal = v; }, setMelody: function (m) { melody = m; durs = null; }
   };
 })();

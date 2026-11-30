@@ -41,4 +41,5 @@ for (const type of Object.keys(C.TYPES)) {
   const off = (w.hi + 40) % w.nseg; assert.strictEqual(w.segs[off], 0); assert.strictEqual(C.TYPES.redzone.bounce(w, b, off, 300), 0);
 }
 { const nn=[0,1,2,3,5,6].map(x=>({t:x,midi:60})); const d=C.melodyDurs(nn); assert.strictEqual(d.length,6); assert.strictEqual(d[4],1); assert.ok(d[3]===2||d[3]>1.5); const pl=C.createPlayer([72,74],0.5,[2,1]); assert.strictEqual(pl.next(0),72); assert.strictEqual(pl.next(0.9),null); assert.strictEqual(pl.next(1.0),74); assert.strictEqual(pl.next(1.4),null); assert.strictEqual(pl.next(1.5),72); }
+{ const mel=[72,74,76,77,79,81,83,84,86,88,89,91,93,95,72,74,76,77,79,81]; const run=(p)=>{const pl=C.createPlayer(mel,0.1); if(p!=null)pl.setReveal(p); let n=0,t=0; for(let s=0;s<400;s++){ if(pl.next(t)!=null)n++; t+=0.05;} return n;}; const lo=run(0),hi=run(1),full=run(null); assert.ok(lo<hi,'reveal sparse<full '+lo+' '+hi); assert.ok(hi>=full*0.9); }
 console.log('2dcr8 core ok');
