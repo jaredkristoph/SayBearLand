@@ -176,7 +176,7 @@
   var recording = null, recAuto = null;
   function layoutFor() {
     var W = cv.width, H = cv.height, R = 320;
-    if (cfg.fmt === 'v') lay = { cx: W / 2, cy: H * 0.5, rr: W * 0.455, capX: W / 2, capY: H * 0.075, capW: W * 0.92, capSize: 44, align: 'center', cntX: W / 2, cntY: H * 0.915, cntSize: 62, cntAlign: 'center', barY: H * 0.955 };
+    if (cfg.fmt === 'v') lay = { cx: W / 2, cy: H * 0.5, rr: W * 0.455, capX: W / 2, capY: H * 0.125, capW: W * 0.86, capSize: 44, align: 'center', cntX: W / 2, cntY: H * 0.855, cntSize: 62, cntAlign: 'center', barY: H * 0.9 }; // inside the notch / TikTok UI safe zones
     else if (cfg.fmt === 's') lay = { cx: W / 2, cy: H * 0.55, rr: W * 0.355, capX: W / 2, capY: H * 0.075, capW: W * 0.94, capSize: 32, align: 'center', cntX: W / 2, cntY: H * 0.945, cntSize: 40, cntAlign: 'center', barY: H * 0.975 };
     else lay = { cx: W / 2, cy: H * 0.47, rr: H * 0.405, capX: W * 0.03, capY: H * 0.4, capW: W * 0.27, capSize: 30, align: 'left', cntX: W * 0.97, cntY: H * 0.5, cntSize: 44, cntAlign: 'right', barY: H * 0.955 };
     lay.k = lay.rr / R;
