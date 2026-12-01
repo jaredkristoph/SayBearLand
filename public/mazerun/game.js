@@ -330,13 +330,13 @@
   function rr(x, y, w, h, r) { g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath(); }
   function text(t, x, y, size, color, align, weight) { g.font = (weight || 800) + ' ' + size + 'px "Trebuchet MS",sans-serif'; g.textAlign = align || 'left'; g.textBaseline = 'middle'; g.fillStyle = 'rgba(0,0,0,.55)'; g.fillText(t, x + 2, y + 3); g.fillStyle = color; g.fillText(t, x, y); }
   function hud() {
-    var sc = C.score(s), pop = 1 + 0.12 * popT, PX = W - 328, PY = 190;
+    var sc = C.score(s), pop = 1 + 0.12 * popT, PX = W - 328, PY = 210;
     // counter, upper right, moved down and in so phone notches and app buttons never cover it
     g.save(); rr(PX, PY, 268, 112, 22); g.fillStyle = 'rgba(10,14,10,.55)'; g.fill(); g.lineWidth = 2; g.strokeStyle = 'rgba(255,255,255,.2)'; g.stroke(); g.restore();
     text('SCORE', PX + 22, PY + 26, 20, '#c9d6c3', 'left', 700);
     g.save(); g.translate(PX + 248, PY + 64); g.scale(pop, pop); text(String(sc), 0, 0, 62, '#fff', 'right'); g.restore();
     text('● ' + s.coinN + (s.finishD && s.ending === 'finish' ? '' : ''), PX + 22, PY + 96, 20, '#ffe27a', 'left', 700);
-    if (hint > 0 && !recording && mode !== 'over' && mode !== 'attract') { g.globalAlpha = Math.min(1, hint); text('← → dodge   ↑ jump   ↓ slide', W / 2, H - 200, 34, '#fff', 'center', 700); g.globalAlpha = 1; }
+    if (hint > 0 && !recording && mode !== 'over' && mode !== 'attract') { g.globalAlpha = Math.min(1, hint); text('← → dodge   ↑ jump   ↓ slide', W / 2, H - 280, 34, '#fff', 'center', 700); g.globalAlpha = 1; }
     if (mode === 'attract') {
       g.fillStyle = 'rgba(0,0,0,.35)'; g.fillRect(0, 0, W, H); text('MAZE RUN', W / 2, 400, 96, '#ffd24a', 'center'); text('tap, swipe or press Space', W / 2, 480, 34, '#fff', 'center', 700);     }
     if (mode === 'over') {
