@@ -281,17 +281,17 @@
     function tag() { var s = String.fromCharCode(d[p], d[p + 1], d[p + 2], d[p + 3]); p += 4; return s; }
     if (d.length < 14 || tag() !== 'MThd') throw new Error('not a midi file');
     var hl = u32(), fmt = u16(), ntr = u16(), div = u16(); p = 8 + hl;
-    var ppq = (div & 0x8000) ? 480 : (div || 480), tempos = [[0, 500000]], raw = [], tr;
+    var ppq = (div & 0x8000) ? 480 : (div || 480), tempos = [[0, 500000]], raw = [], tr, names = {}, progs = {};
     for (tr = 0; tr < ntr && p + 8 <= d.length; tr++) {
       var id = tag(), len = u32(), end = Math.min(d.length, p + len), tick = 0, run = 0, open = {};
       if (id !== 'MTrk') { p = end; tr--; continue; }
       while (p < end) {
         var dv = 0, b; do { b = d[p++]; dv = (dv << 7) | (b & 127); } while ((b & 128) && p < end); tick += dv;
         var st = d[p]; if (st < 0x80) { st = run; } else { p++; if (st < 0xF0) run = st; }
-        if (st === 0xFF) { var mt = d[p++], ml = 0; do { b = d[p++]; ml = (ml << 7) | (b & 127); } while (b & 128); if (mt === 0x51 && ml === 3) tempos.push([tick, (d[p] << 16) | (d[p + 1] << 8) | d[p + 2]]); p += ml; if (mt === 0x2F) break; }
+        if (st === 0xFF) { var mt = d[p++], ml = 0; do { b = d[p++]; ml = (ml << 7) | (b & 127); } while (b & 128); if (mt === 0x51 && ml === 3) tempos.push([tick, (d[p] << 16) | (d[p + 1] << 8) | d[p + 2]]); if (mt === 0x03 && !names[tr]) { var nm = ''; for (var ci = 0; ci < ml; ci++) nm += String.fromCharCode(d[p + ci]); names[tr] = nm.replace(/[^\x20-\x7e]/g, '').trim(); } p += ml; if (mt === 0x2F) break; }
         else if (st === 0xF0 || st === 0xF7) { var sl = 0; do { b = d[p++]; sl = (sl << 7) | (b & 127); } while (b & 128); p += sl; }
         else {
-          var ty = st & 0xF0, ch = st & 15, a = d[p++], v = (ty === 0xC0 || ty === 0xD0) ? 0 : d[p++];
+          var ty = st & 0xF0, ch = st & 15, a = d[p++], v = (ty === 0xC0 || ty === 0xD0) ? 0 : d[p++]; if (ty === 0xC0) progs[tr + ':' + ch] = a;
           if (ty === 0x90 && v > 0) { var k = ch * 128 + a; if (open[k] == null) open[k] = []; open[k].push([tick, v]); }
           else if (ty === 0x80 || (ty === 0x90 && v === 0)) { var q = open[ch * 128 + a]; if (q && q.length) { var o = q.shift(); raw.push({ t0: o[0], t1: tick, midi: a, ch: ch, tr: tr, vel: o[1] }); } }
         }
@@ -302,19 +302,46 @@
     tempos.sort(function (x, y) { return x[0] - y[0]; });
     var segs = [], acc = 0, i; for (i = 0; i < tempos.length; i++) { if (i) acc += (tempos[i][0] - tempos[i - 1][0]) * tempos[i - 1][1] / 1e6 / ppq; segs.push([tempos[i][0], acc, tempos[i][1]]); }
     function sec(tk) { var s = segs[0]; for (var j = 0; j < segs.length; j++) if (segs[j][0] <= tk) s = segs[j]; return s[1] + (tk - s[0]) * s[2] / 1e6 / ppq; }
-    return raw.map(function (n) { var t = sec(n.t0); return { t: t, dur: Math.max(0.02, sec(n.t1) - t), midi: n.midi, ch: n.ch, tr: n.tr, vel: n.vel }; }).sort(function (x, y) { return x.t - y.t || y.midi - x.midi; });
+    var res = raw.map(function (n) { var t = sec(n.t0); return { t: t, dur: Math.max(0.02, sec(n.t1) - t), midi: n.midi, ch: n.ch, tr: n.tr, vel: n.vel }; }).sort(function (x, y) { return x.t - y.t || y.midi - x.midi; });
+    res.names = names; res.progs = progs; return res;
   }
-  // Picks the line that carries the tune (not drums, mostly single notes, higher register), thins chords to their top note.
-  function midiMelody(notes) {
-    var groups = {}, best = null, bs = -1;
+  var FAMILIES = ['Piano', 'Chromatic perc.', 'Organ', 'Guitar', 'Bass', 'Strings', 'Ensemble', 'Brass', 'Reed', 'Pipe', 'Synth lead', 'Synth pad', 'Synth fx', 'Ethnic', 'Percussive', 'Sound fx'];
+  function noteName(m) { return ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'][m % 12] + (Math.floor(m / 12) - 1); }
+  // Every pitched line in the file (track + channel), thinned to its top notes, with a "how tune-like is it" score.
+  function midiTracks(notes) {
+    var groups = {}, out = [];
     (notes || []).forEach(function (n) { if (n.ch === 9) return; var k = n.tr + ':' + n.ch; (groups[k] = groups[k] || []).push(n); });
     Object.keys(groups).forEach(function (k) {
       var g = groups[k]; if (g.length < 4) return;
-      var top = chordTop(g), avg = top.reduce(function (s, n) { return s + n.midi; }, 0) / top.length, poly = 1 - top.length / g.length;
-      var sc = top.length * (avg >= 55 ? 1 : 0.45) * (1 - 0.6 * poly) * (avg > 90 ? 0.5 : 1);
-      if (sc > bs) { bs = sc; best = top; }
+      var top = chordTop(g), n = top.length, avg = top.reduce(function (s, x) { return s + x.midi; }, 0) / n, poly = 1 - n / g.length, same = 0, distinct = {}, i;
+      for (i = 0; i < n; i++) { distinct[top[i].midi] = 1; if (i && top[i].midi === top[i - 1].midi) same++; }
+      var dn = Object.keys(distinct).length, rep = same / Math.max(1, n - 1);
+      var sc = Math.min(n, 400) * (avg >= 55 ? 1 : 0.45) * (1 - 0.6 * poly) * (avg > 92 ? 0.5 : 1) * (0.25 + Math.min(1, dn / 8)) * (1 - 0.8 * rep);
+      var tr = +k.split(':')[0], prog = notes.progs ? notes.progs[k] : null, nm = notes.names && notes.names[tr];
+      out.push({ key: k, name: (nm || 'Track ' + (tr + 1)) + (prog != null ? ' · ' + FAMILIES[prog >> 3] : ''), n: n, avg: Math.round(avg), avgName: noteName(Math.round(avg)), score: sc, line: top });
     });
-    return best || [];
+    out.sort(function (a, b) { return b.score - a.score; });
+    return out;
+  }
+  // Picks the line that carries the tune: melodic (varied pitches, not one repeated note), single notes, mid-high register.
+  function midiMelody(notes, key) {
+    var ts = midiTracks(notes), i; if (key) for (i = 0; i < ts.length; i++) if (ts[i].key === key) return ts[i].line;
+    return ts.length ? ts[0].line : [];
+  }
+  // Keep the tune's shape: shift the whole line by octaves into the xylophone range instead of folding note by note.
+  function midiToXylo(line) {
+    var ms = (line || []).map(function (n) { return n.midi; }), s = ms.slice().sort(function (a, b) { return a - b; });
+    if (!s.length) return [];
+    var mid = s[s.length >> 1], sh = Math.round(((XY_LOW + XY_HIGH) / 2 - mid) / 12) * 12;
+    return ms.map(function (m) { return foldXylo(m + sh); });
+  }
+  // Rhythm straight from the file: finer steps than the audio version (16ths, dotted notes, rests as longer gaps).
+  function midiDurs(line) {
+    var io = [], i; for (i = 0; i < line.length - 1; i++) io.push(Math.max(0.03, line[i + 1].t - line[i].t));
+    if (!io.length) return line.map(function () { return 1; });
+    var s = io.slice().sort(function (a, b) { return a - b; }), med = s[s.length >> 1], q = [0.25, 0.5, 0.75, 1, 1.5, 2, 3, 4];
+    var out = io.map(function (x) { var r = x / med, best = 1, bd = 9; q.forEach(function (v) { var dd = Math.abs(Math.log(v / r)); if (dd < bd) { bd = dd; best = v; } }); return best; });
+    out.push(1); return out;
   }
   function chordTop(g) { // notes starting within 40 ms of each other count as one chord; keep the highest
     var out = [], i = 0; g = g.slice().sort(function (a, b) { return a.t - b.t; });
@@ -341,5 +368,5 @@
   var ODE = [[64,1],[64,1],[65,1],[67,1],[67,1],[65,1],[64,1],[62,1],[60,1],[60,1],[62,1],[64,1],[64,1.5],[62,.5],[62,2],[64,1],[64,1],[65,1],[67,1],[67,1],[65,1],[64,1],[62,1],[60,1],[60,1],[62,1],[64,1],[62,1.5],[60,.5],[60,2]];
   function demoMelody() { return ODE.map(function (p) { return foldXylo(p[0] + 12); }); }
 
-  return { DT: DT, TYPES: TYPES, createWorld: createWorld, step: step, advance: advance, mulberry32: mulberry32, foldXylo: foldXylo, melodyFromNotes: melodyFromNotes, melodyDurs: melodyDurs, demoDurs: demoDurs, parseMidi: parseMidi, midiMelody: midiMelody, createPlayer: createPlayer, demoMelody: demoMelody, XY_LOW: XY_LOW, XY_HIGH: XY_HIGH };
+  return { DT: DT, TYPES: TYPES, createWorld: createWorld, step: step, advance: advance, mulberry32: mulberry32, foldXylo: foldXylo, melodyFromNotes: melodyFromNotes, melodyDurs: melodyDurs, demoDurs: demoDurs, parseMidi: parseMidi, midiMelody: midiMelody, midiTracks: midiTracks, midiToXylo: midiToXylo, midiDurs: midiDurs, createPlayer: createPlayer, demoMelody: demoMelody, XY_LOW: XY_LOW, XY_HIGH: XY_HIGH };
 });

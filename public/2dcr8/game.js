@@ -59,16 +59,24 @@
   }
   function setSongLabel() { $('song').textContent = 'Melody: ' + melodyName + ' · ' + melody.length + ' notes'; }
   setSongLabel(); 
-  $('demoTune').onclick = function () { melody = C.demoMelody(); durs = C.demoDurs(); mtimes = null; melodyName = 'Ode to Joy (demo tune)'; songBuf = null; setSongLabel(); status('Demo tune loaded.'); if (world) restart(); };
+  $('demoTune').onclick = function () { melody = C.demoMelody(); durs = C.demoDurs(); mtimes = null; melodyName = 'Ode to Joy (demo tune)'; songBuf = null; $('trackRow').hidden = true; setSongLabel(); status('Demo tune loaded.'); if (world) restart(); };
   function status(t) { $('status').textContent = t || ''; }
+  var midiNotes = null, midiBase = '';
+  function useMidiLine(line, label) {
+    var m = C.midiToXylo(line);
+    if (m.length < 4) { status('That track has too few notes. Pick another one.'); return; }
+    melody = m; durs = C.midiDurs(line); mtimes = line.map(function (x) { return x.t; }); melodyName = label; songBuf = null; rFrom = 0; rTo = 100; $('rFrom').value = 0; $('rTo').value = 100; setSongLabel(); status('MIDI loaded. Every bounce plays the next note of the tune.'); if (world) restart();
+  }
   function loadMidi(file) {
     status('Reading "' + file.name + '"…');
     file.arrayBuffer().then(function (ab) {
-      var line = C.midiMelody(C.parseMidi(new Uint8Array(ab))), m = C.melodyFromNotes(line);
-      if (m.length < 4) { status('That MIDI has no clear melody line. Try another.'); return; }
-      melody = m; durs = C.melodyDurs(line); mtimes = line.map(function (x) { return x.t; }); melodyName = file.name.replace(/\.[^.]+$/, ''); songBuf = null; rFrom = 0; rTo = 100; $('rFrom').value = 0; $('rTo').value = 100; setSongLabel(); status('MIDI loaded. Every bounce plays the next note of the tune.'); if (world) restart();
+      midiNotes = C.parseMidi(new Uint8Array(ab)); midiBase = file.name.replace(/\.[^.]+$/, '');
+      var ts = C.midiTracks(midiNotes); if (!ts.length) { status('That MIDI has no clear melody line. Try another.'); return; }
+      var sel = $('trackSel'); sel.innerHTML = ''; ts.forEach(function (t, i) { var o = document.createElement('option'); o.value = t.key; o.textContent = (i === 0 ? '★ ' : '') + t.name + ' · ' + t.n + ' notes · ~' + t.avgName; sel.appendChild(o); });
+      $('trackRow').hidden = false; useMidiLine(ts[0].line, midiBase);
     }).catch(function () { status('Could not read that MIDI file.'); });
   }
+  $('trackSel').onchange = function () { if (midiNotes) useMidiLine(C.midiMelody(midiNotes, this.value), midiBase); };
   function loadSong(file) {
     if (!file) return; initAudio();
     if (/\.midi?$/i.test(file.name) || /midi/i.test(file.type || '')) { loadMidi(file); return; }

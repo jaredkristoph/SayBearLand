@@ -64,6 +64,9 @@ for (const type of Object.keys(C.TYPES)) {
   assert.deepStrictEqual(line.map(n => n.midi), mel, 'melody pitches kept in order');
   assert.ok(Math.abs(line[1].t - 0.25) < 0.01, 'timing follows tempo: ' + line[1].t);
   assert.ok(m.every(x => x >= C.XY_LOW && x <= C.XY_HIGH), 'folded into xylophone range');
+  const bx = C.midiToXylo(line); for (let i = 1; i < bx.length; i++) assert.strictEqual(bx[i] - bx[i - 1], mel[i] - mel[i - 1], 'contour kept (whole-line octave shift)');
+  const tk = C.midiTracks(notes); assert.ok(tk.length >= 2 && tk[0].n === 8 && tk[0].avg > tk[1].avg, 'tracks listed, melody first');
+  assert.ok(C.midiDurs(line).every(x => x === 1), 'even rhythm stays even');
   assert.throws(() => C.parseMidi(new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14])), 'rejects non-midi');
 }
 console.log('2dcr8 core ok');
