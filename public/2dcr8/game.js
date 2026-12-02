@@ -282,7 +282,7 @@
   ba.sc.width = ba.sc.height = 64; ba.sg = ba.sc.getContext('2d', { willReadFrequently: true });
   function baReset() {
     var r = rangeIdx(), k, real = mtimes && mtimes.length === melody.length;
-    ba.k = ba.k0 = r[0]; ba.hi = Math.min(r[1], melody.length); ba.t = 0; ba.due = []; var c = 1;
+    ba.intro = 0; ba.k = ba.k0 = r[0]; ba.hi = Math.min(r[1], melody.length); ba.t = 0; ba.due = []; var c = 1;
     for (k = ba.k0; k < ba.hi; k++) { ba.due[k] = real ? (mtimes[k] - mtimes[ba.k0]) / cfg.tempo + 1 : c; c += 0.34 * (durs && durs[k] ? durs[k] : 1) / cfg.tempo; }
     if (ba.vid) { try { ba.vid.pause(); ba.vid.currentTime = Math.max(0, baVidT(0)); } catch (e) {} }
     $('baRow').hidden = cfg.type !== 'badapple';
@@ -315,6 +315,12 @@
     if (flashes.length < 40) flashes.push({ ang: Math.atan2(py, px), life: 1, hue: (m * 13) % 360, big: 0.6 });
   }
   function baFrame(w, dt) {
+    if (w.phase !== 'play') { // intro: one ball bounces and triples until the circle is packed (each bounce pings a note of the tune)
+      var ev = w.events, n = Math.min(ev.length, 5), q, span = Math.max(1, ba.hi - ba.k0);
+      for (q = 0; q < n; q++) { var e = ev[q]; xylo(melody[ba.k0 + (ba.intro++ % span)], 0.35 + 0.35 * e.impact, false); notesPlayed++; pulse = Math.min(1, pulse + 0.12); if (flashes.length < 40) flashes.push({ ang: e.ang, life: 1, hue: e.spawned ? 200 : 20, big: e.spawned ? 1 : 0.5 }); }
+      w.label = w.phase === 'grow' ? w.balls.length + ' balls' : 'Get ready…'; w.progress = Math.min(1, w.balls.length / w.cap);
+      return;
+    }
     ba.t += dt;
     while (ba.k < ba.hi && ba.due[ba.k] <= ba.t) { baFire(w, ba.k); ba.k++; }
     var v = ba.vid;

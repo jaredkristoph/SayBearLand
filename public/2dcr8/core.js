@@ -146,23 +146,41 @@
       counter: function (w) { return 'Balls: ' + w.balls.length; }
     },
     badapple: {
-      title: 'Bad Apple', blurb: 'A packed circle of balls plays the MIDI while their colours replay the Bad Apple video.',
+      title: 'Bad Apple', blurb: 'One ball bounces and triples until the circle is packed, then the balls replay the Bad Apple video as a mosaic.',
       cap: 2100, gravity: 0, nseg: 0,
       setup: function (w) {
-        var sp = 14, rh = sp * 0.866, r = sp * 0.47, row = 0; w.minSp = 0; w.label = ''; w.progress = 0; w.mosaic = true;
-        for (var y = -w.R; y <= w.R; y += rh, row++) for (var x = -w.R + (row % 2 ? sp / 2 : 0); x <= w.R; x += sp) {
-          if (Math.hypot(x, y) > w.R - r - 1.5) continue;
-          var b = addBall(w, x, y, 0, 0, r, { hue: 0 }); b.hx = x; b.hy = y; b.l = 0; b.kick = 0;
-        }
+        var sp = 14, rh = sp * 0.866, r = sp * 0.47, row = 0; w.minSp = 0; w.label = ''; w.progress = 0; w.mosaic = true; w.slots = []; w.phase = 'grow'; w.budget = 1; w.br = r;
+        for (var y = -w.R; y <= w.R; y += rh, row++) for (var x = -w.R + (row % 2 ? sp / 2 : 0); x <= w.R; x += sp) if (Math.hypot(x, y) <= w.R - r - 1.5) w.slots.push([x, y]);
+        w.cap = w.slots.length; var b = addBall(w, 0, -60, 260, 190, r, { hue: 0 }); b.kick = 0; b.l = 0.9;
       },
-      bounce: function () { return 0; },
+      bounce: function (w, b) {
+        if (w.phase !== 'grow' || w.budget < 1 || w.balls.length >= w.cap) return 0;
+        w.budget -= 1; var made = 0;
+        for (var i = 0; i < 2; i++) { var nb = spawnNear(w, b, w.br, 0); if (nb) { nb.r = nb.r0 = w.br; nb.kick = 0; nb.l = 0.9; made++; } }
+        return made;
+      },
       tick: function (w, dt) {
-        for (var i = 0; i < w.balls.length; i++) {
-          var b = w.balls[i]; b.vx += ((b.hx - b.x) * 70 - b.vx * 9) * dt; b.vy += ((b.hy - b.y) * 70 - b.vy * 9) * dt;
+        var bs = w.balls, i, b;
+        if (w.phase === 'grow') {
+          w.budget = Math.min(6, w.budget + dt * (2.4 + 0.3 * bs.length));
+          if (w.time > 45 && bs.length < w.cap) { while (bs.length < w.cap) { var a = w.rng() * 6.2832, d = Math.sqrt(w.rng()) * (w.R - w.br - 2), nb = addBall(w, Math.cos(a) * d, Math.sin(a) * d, 0, 0, w.br, { hue: 0 }); nb.kick = 0; nb.l = 0.9; } }
+          if (bs.length >= w.cap) { // full: send every ball to its own slot (they pass through each other on the way)
+            var free = w.slots.map(function (q, k) { return k; }), left = free.length;
+            bs.forEach(function (bb) { var bi = 0, bd = 1e12; for (var f = 0; f < left; f++) { var q = w.slots[free[f]], d2 = (q[0] - bb.x) * (q[0] - bb.x) + (q[1] - bb.y) * (q[1] - bb.y); if (d2 < bd) { bd = d2; bi = f; } } var sl = w.slots[free[bi]]; bb.hx = sl[0]; bb.hy = sl[1]; free[bi] = free[--left]; });
+            w.phase = 'settle'; w.ghost = true; w.settleT = 0;
+          }
+          return;
+        }
+        for (i = 0; i < bs.length; i++) {
+          b = bs[i]; b.vx += ((b.hx - b.x) * 70 - b.vx * 9) * dt; b.vy += ((b.hy - b.y) * 70 - b.vy * 9) * dt;
           if (b.kick > 0) b.kick = Math.max(0, b.kick - dt * 2.2);
         }
+        if (w.phase === 'settle') {
+          w.settleT += dt; var worst = 0; for (i = 0; i < bs.length; i++) { b = bs[i]; worst = Math.max(worst, Math.hypot(b.x - b.hx, b.y - b.hy) + Math.hypot(b.vx, b.vy) * 0.05); }
+          if (worst < 0.8 || w.settleT > 4) { w.phase = 'play'; w.ghost = false; for (i = 0; i < bs.length; i++) { b = bs[i]; b.x = b.hx; b.y = b.hy; b.vx = b.vy = 0; } }
+        }
       },
-      caption: function (w) { return [['BAD ', '#fff'], ['APPLE', '#ff4d6d'], ['\nevery ball is a pixel', '#fff']]; },
+      caption: function (w) { return w.phase === 'play' ? [['BAD ', '#fff'], ['APPLE', '#ff4d6d'], ['\nevery ball is a pixel', '#fff']] : [['One ball ', '#fff'], ['TRIPLES', '#ff4d6d'], ['\non every bounce', '#fff']]; },
       counter: function (w) { return w.label || ''; }
     },
     squeeze: {
@@ -232,7 +250,7 @@
       if (b.r > maxR) maxR = b.r;
     }
     // ball-ball (uniform grid)
-    if (n > 1) {
+    if (n > 1 && !w.ghost) {
       var cell = Math.max(4, maxR * 2), half = w.R + maxR + 2, cols = Math.ceil(half * 2 / cell) + 1, head = w._head && w._head.length === cols * cols ? w._head : (w._head = new Int32Array(cols * cols)), next = w._next && w._next.length >= n ? w._next : (w._next = new Int32Array(n + 256));
       head.fill(-1);
       for (i = 0; i < n; i++) { b = balls[i]; var cx = Math.floor((b.x + half) / cell), cy = Math.floor((b.y + half) / cell); cx = cx < 0 ? 0 : cx >= cols ? cols - 1 : cx; cy = cy < 0 ? 0 : cy >= cols ? cols - 1 : cy; b._c = cy * cols + cx; next[i] = head[b._c]; head[b._c] = i; }

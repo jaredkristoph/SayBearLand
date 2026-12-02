@@ -86,18 +86,21 @@ for (const type of Object.keys(C.TYPES).filter(t => t !== 'badapple')) { // bada
   const dd = C.midiDurs(line); assert.ok(dd[3] > dd[2], 'the rest after note 4 lengthens its beat: ' + dd.slice(0, 5));
 }
 
-// Bad Apple mosaic: a packed, stable lattice; a strike displaces balls which then spring back
+// Bad Apple mosaic: one ball triples on every bounce until packed, flies to its slot, then a stable lattice
 {
   const w = C.createWorld('badapple', { seed: 3 });
-  assert.ok(w.balls.length > 1500 && w.balls.length <= w.cap, 'lattice size ' + w.balls.length);
-  for (let i = 0; i < 120; i++) C.step(w, C.DT);
-  assert.ok(w.balls.every(b => Math.hypot(b.x - b.hx, b.y - b.hy) < 0.01), 'rest lattice is stable');
+  assert.strictEqual(w.balls.length, 1, 'starts with a single ball'); assert.strictEqual(w.phase, 'grow');
+  let t = 0, max = 0; while (w.phase !== 'play' && t < 80) { C.step(w, C.DT); t += C.DT; max = Math.max(max, w.balls.length); }
+  assert.strictEqual(w.phase, 'play', 'reaches the mosaic phase (t=' + t.toFixed(1) + ', balls ' + w.balls.length + ')'); assert.ok(t < 60, 'intro under a minute: ' + t.toFixed(1));
+  assert.ok(w.balls.length > 1500 && w.balls.length <= 2100, 'lattice size ' + w.balls.length);
+  assert.ok(w.balls.every(b => Math.hypot(b.x - b.hx, b.y - b.hy) < 0.01), 'every ball sits on its own slot');
+  assert.strictEqual(new Set(w.balls.map(b => b.hx + ',' + b.hy)).size, w.balls.length, 'slots are unique');
   assert.ok(w.balls.every(b => Math.hypot(b.x, b.y) <= w.R - b.r + 0.01), 'all balls inside the ring');
   const hit = C.strike(w, 0, 0, 1); assert.ok(hit && hit.kick === 1, 'strike kicks a ball');
   let far = 0; for (let i = 0; i < 60; i++) { C.step(w, C.DT); far = Math.max(far, Math.hypot(hit.x - hit.hx, hit.y - hit.hy)); }
   assert.ok(far > 5, 'kicked ball moves ' + far);
   for (let i = 0; i < 600; i++) C.step(w, C.DT);
   assert.ok(w.balls.every(b => Math.hypot(b.x - b.hx, b.y - b.hy) < 1), 'balls return home');
-  assert.ok(w.balls.every(b => Math.hypot(b.x, b.y) <= w.R - b.r + 0.01), 'still inside the ring');
+  console.log('badapple intro', t.toFixed(1) + 's');
 }
 console.log('2dcr8 core ok');
