@@ -243,7 +243,7 @@
     opts = opts || {};
     stopUnder();
     world = C.createWorld(cfg.type, { seed: opts.seed != null ? opts.seed : cfg.seed != null ? cfg.seed : (Math.random() * 1e9) | 0, gm: cfg.gm, el: cfg.el, perp: cfg.perp });
-    player = C.createPlayer(melody, GAPS[cfg.speed] || 0.34, durs); applyRange(); flashes = []; notesPlayed = 0; parts = []; trail = []; pulse = 0; flash = 0; doneAt = null; lastCount = world.balls.length; popT = 0; acc = 0;
+    player = C.createPlayer(melody, GAPS[cfg.speed] || 0.34, durs); applyRange(); flashes = []; notesPlayed = 0; parts = []; trail = []; pulse = 0; flash = 0; doneAt = null; lastCount = world.balls.length; popT = 0; acc = 0; baReset();
     if (ctx && ctx.state !== 'running') ctx.resume();
     if (cfg.under && songBuf && ctx) { underSrc = ctx.createBufferSource(); underSrc.buffer = songBuf; underGain = ctx.createGain(); underGain.gain.value = 0.22; underSrc.connect(underGain); underGain.connect(master); underSrc.start(); }
   }
@@ -265,7 +265,7 @@
     recording.ondataavailable = function (e) { if (e.data && e.data.size) chunks.push(e.data); };
     recording.onstop = function () { savedBlob = new Blob(chunks, { type: recording.mimeType || 'video/webm' }); recording = null; $('rec').textContent = '● Record video'; $('saveRow').hidden = false; status('Video ready (' + (savedBlob.size / 1e6).toFixed(1) + ' MB, .' + savedExt + '). Press Save video.'); };
     recording.start(250); $('rec').textContent = '■ Stop recording'; status('Recording… it stops by itself a moment after the sim finishes.');
-    recAuto = setTimeout(stopRec, 120000);
+    recAuto = setTimeout(stopRec, 330000);
   };
   $('fmtTag').textContent = (function () { var m = pickMime(); return m ? (/mp4/.test(m) ? 'saves as MP4' : 'saves as WEBM') : ''; })();
   function stopRec() { clearTimeout(recAuto); if (recording && recording.state !== 'inactive') recording.stop(); }
@@ -276,6 +276,64 @@
 
   // ---------- frame ----------
   var acc = 0, last = 0;
+
+  // ---------- Bad Apple mosaic: balls are pixels, the MIDI strikes them ----------
+  var ba = { t: 0, k: 0, k0: 0, hi: 0, due: [], vid: null, vOff: 0, sc: document.createElement('canvas'), px: null, ok: false };
+  ba.sc.width = ba.sc.height = 64; ba.sg = ba.sc.getContext('2d', { willReadFrequently: true });
+  function baReset() {
+    var r = rangeIdx(), k, real = mtimes && mtimes.length === melody.length;
+    ba.k = ba.k0 = r[0]; ba.hi = Math.min(r[1], melody.length); ba.t = 0; ba.due = []; var c = 1;
+    for (k = ba.k0; k < ba.hi; k++) { ba.due[k] = real ? (mtimes[k] - mtimes[ba.k0]) / cfg.tempo + 1 : c; c += 0.34 * (durs && durs[k] ? durs[k] : 1) / cfg.tempo; }
+    if (ba.vid) { try { ba.vid.pause(); ba.vid.currentTime = Math.max(0, baVidT(0)); } catch (e) {} }
+    $('baRow').hidden = cfg.type !== 'badapple';
+  }
+  function baVidT(t) { return (mtimes && mtimes.length === melody.length ? mtimes[ba.k0] : 0) + ba.vOff + Math.max(0, t - 1) * cfg.tempo; }
+  function baDemo(t) { // procedural black & white animation used until a real video is loaded
+    var c = ba.sg, sc = Math.floor(t / 5) % 4, u = t % 5, i; c.fillStyle = '#000'; c.fillRect(0, 0, 64, 64); c.fillStyle = '#fff'; c.strokeStyle = '#fff';
+    if (sc === 0) { var pr = 15 + 3 * Math.sin(t * 5); c.beginPath(); c.arc(25, 38, pr, 0, 6.2832); c.arc(39, 38, pr, 0, 6.2832); c.fill(); c.fillRect(30, 14, 4, 12); c.beginPath(); c.ellipse(41, 17, 8, 4, -0.5, 0, 6.2832); c.fill(); }
+    else if (sc === 1) { c.lineWidth = 6; for (i = 0; i < 3; i++) { var a = t * 1.6 + i * 2.094; c.beginPath(); c.moveTo(32 - Math.cos(a) * 30, 32 - Math.sin(a) * 30); c.lineTo(32 + Math.cos(a) * 30, 32 + Math.sin(a) * 30); c.stroke(); } }
+    else if (sc === 2) { c.lineWidth = 4; for (i = 0; i < 4; i++) { var rr = ((u * 14 + i * 12) % 48); c.beginPath(); c.arc(32, 32, rr, 0, 6.2832); c.stroke(); } }
+    else { for (i = 0; i < 4; i++) { c.beginPath(); c.arc(32 + Math.sin(t * (1.1 + i * 0.4) + i) * 22, 32 + Math.cos(t * (0.9 + i * 0.5) + i * 2) * 22, 7 + i * 2, 0, 6.2832); c.fill(); } }
+  }
+  function baSample(w) {
+    var v = ba.vid;
+    if (v && v.readyState >= 2 && v.videoWidth) { // cover-crop to a square
+      var vw = v.videoWidth, vh = v.videoHeight, m = Math.min(vw, vh); ba.sg.drawImage(v, (vw - m) / 2, (vh - m) / 2, m, m, 0, 0, 64, 64);
+    } else if (v) return;   // video still seeking: keep the last picture
+    else baDemo(Math.max(0, ba.t - 1));
+    try { ba.px = ba.sg.getImageData(0, 0, 64, 64).data; } catch (e) { ba.px = null; }
+    if (!ba.px) return; var R2 = w.R * 2, bs = w.balls, i, b, ix, iy, o, l;
+    for (i = 0; i < bs.length; i++) {
+      b = bs[i]; ix = Math.min(63, Math.max(0, Math.floor((b.hx / R2 + 0.5) * 64))); iy = Math.min(63, Math.max(0, Math.floor((b.hy / R2 + 0.5) * 64)));
+      o = (iy * 64 + ix) * 4; l = (ba.px[o] * 0.3 + ba.px[o + 1] * 0.59 + ba.px[o + 2] * 0.11) / 255; l = l < 0.12 ? 0 : l > 0.88 ? 1 : l;
+      b.l += (l - b.l) * 0.65;
+    }
+  }
+  function baFire(w, k) {
+    var m = melody[k], rr = w.R * 0.88, px = ((m - C.XY_LOW) / (C.XY_HIGH - C.XY_LOW) - 0.5) * 2 * rr, lim = Math.sqrt(Math.max(1, rr * rr - px * px)), py = (Math.random() * 2 - 1) * lim * 0.95;
+    notesPlayed++; xylo(m, 0.85, false); C.strike(w, px, py, 1); pulse = Math.min(1, pulse + 0.3);
+    if (flashes.length < 40) flashes.push({ ang: Math.atan2(py, px), life: 1, hue: (m * 13) % 360, big: 0.6 });
+  }
+  function baFrame(w, dt) {
+    ba.t += dt;
+    while (ba.k < ba.hi && ba.due[ba.k] <= ba.t) { baFire(w, ba.k); ba.k++; }
+    var v = ba.vid;
+    if (v) { try { var tg = baVidT(ba.t); v.playbackRate = Math.max(0.25, cfg.tempo); if (ba.t >= 1) { if (v.paused) { v.currentTime = tg; var pr = v.play(); if (pr && pr.catch) pr.catch(function () {}); } else if (Math.abs(v.currentTime - tg) > 0.3) v.currentTime = tg; } } catch (e) {} }
+    baSample(w);
+    var endT = ba.hi > ba.k0 ? ba.due[ba.hi - 1] : 1, sec = Math.min(Math.max(0, ba.t - 1), Math.max(0, endT - 1)); w.label = fmtT(sec) + ' / ' + fmtT(Math.max(0, endT - 1));
+    w.progress = Math.max(0, Math.min(1, sec / Math.max(1, endT - 1)));
+    if (ba.k >= ba.hi && ba.t > endT + 2 && !w.over) { w.over = 'complete'; if (ba.vid) try { ba.vid.pause(); } catch (e) {} }
+  }
+  $('vidFile').onchange = function () {
+    var f = this.files && this.files[0]; if (!f) return;
+    if (ba.vid) { try { ba.vid.pause(); } catch (e) {} URL.revokeObjectURL(ba.vid.src); }
+    var v = document.createElement('video'); v.muted = true; v.defaultMuted = true; v.playsInline = true; v.preload = 'auto'; v.src = URL.createObjectURL(f);
+    v.onloadeddata = function () { status('Video loaded: ' + f.name + ' (' + fmtT(v.duration) + '). Press Start. Nudge "Video offset" if the picture and notes are not in step.'); };
+    v.onerror = function () { status('This browser cannot play that video file. Try an .mp4 (H.264) or .webm.'); ba.vid = null; };
+    ba.vid = v; $('vidName').textContent = f.name; if (world) restart();
+  };
+  $('vidOff').onchange = function () { ba.vOff = +this.value || 0; if (world) restart(); };
+  $('vidClear').onclick = function () { if (ba.vid) { try { ba.vid.pause(); } catch (e) {} URL.revokeObjectURL(ba.vid.src); } ba.vid = null; $('vidName').textContent = 'none (built-in demo animation)'; $('vidFile').value = ''; if (world) restart(); };
   function consume(w) {
     var ev = w.events, i, played = 0; if (!ev.length) return;
     var now = TEST ? w.time : (ctx ? ctx.currentTime : performance.now() / 1000), crowd = Math.max(0.3, 1 - w.balls.length / 1400);
@@ -293,9 +351,9 @@
     if (!world) return;
     var w = world;
     if (!w.over) {
-      if (lockActive()) { lock.t += dt; lockSteer(w); }
+      if (w.type === 'badapple') baFrame(w, dt); else if (lockActive()) { lock.t += dt; lockSteer(w); }
       var prog0 = w.nseg ? w.redCount / w.nseg : Math.min(1, w.balls.length / w.cap), rv = cfg.reveal ? Math.min(1, prog0 * 1.25) : 1; if (cfg.reveal) player.setReveal(rv);
-      acc += dt * cfg.speed * (cfg.reveal ? 0.55 + 0.45 * rv : 1); var n = 0;
+      acc += dt * (w.type === 'badapple' ? 1 : cfg.speed) * (cfg.reveal ? 0.55 + 0.45 * rv : 1); var n = 0;
       while (acc >= C.DT && n < 16) { C.step(w, C.DT); acc -= C.DT; n++; }
       if (n === 16) acc = 0;
     } else {
@@ -307,6 +365,7 @@
       }
       if (cfg.mode === 'loop' && w.time - doneAt > 2.2) { if (cfg.auto) surprise(true); else restart(); return; }
     }
+    if (w.type === 'badapple') w.events.length = 0;
     consume(w);
     for (var i = parts.length - 1; i >= 0; i--) { var p = parts[i]; p.life -= dt; p.x += p.vx * dt; p.y += p.vy * dt; p.vy += 200 * dt; if (p.life <= 0) parts.splice(i, 1); }
     var lead = w.balls[0]; if (lead && lead.lead) { trail.push({ x: lead.x, y: lead.y }); if (trail.length > 16) trail.shift(); } else trail.length = 0;
@@ -343,7 +402,7 @@
   function draw(w) {
     var L = lay, W = cv.width, H = cv.height, k = L.k, T = w.T, P = pal(), hueBase = (w.time * 18) % 360;
     g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = P.bg;
-    if (cfg.trails && !TEST) { // outside the ring: clear fully. Inside: fade, so every ball leaves a soft motion trail.
+    if (cfg.trails && !TEST && w.type !== 'badapple') { // outside the ring: clear fully. Inside: fade, so every ball leaves a soft motion trail.
       var ir = w.R * k + 1; g.save(); g.beginPath(); g.rect(0, 0, W, H); g.arc(L.cx, L.cy, ir, 0, 6.2832, true); g.clip('evenodd'); g.fillRect(0, 0, W, H); g.restore();
       g.save(); g.beginPath(); g.arc(L.cx, L.cy, ir, 0, 6.2832); g.clip(); g.globalAlpha = 0.34; g.fillRect(L.cx - ir, L.cy - ir, ir * 2, ir * 2); g.restore();
     } else g.fillRect(0, 0, W, H);
@@ -368,7 +427,10 @@
     if (w.rods) { g.shadowBlur = 14; g.lineCap = 'round'; w.rods.forEach(function (rd) { var rc = P.hr ? 'hsl(' + (P.hr[0] + (rd.hue / 360) * (P.hr[1] - P.hr[0])) + ',92%,62%)' : P.ring; g.strokeStyle = rc; g.shadowColor = rc; g.lineWidth = rd.th * k * 1.6; g.beginPath(); g.moveTo(0, 0); g.lineTo(Math.cos(rd.a) * rd.len * w.R * k, Math.sin(rd.a) * rd.len * w.R * k); g.stroke(); }); g.shadowBlur = 0; g.lineCap = 'butt'; }
     g.globalAlpha = 1;
     // balls (batched by colour bucket)
-    if (w.type === 'redzone') {
+    if (w.type === 'badapple') {
+      for (var lv = 0; lv < 9; lv++) { var gv = Math.round(22 + (255 - 22) * Math.pow(lv / 8, 0.9)); g.fillStyle = 'rgb(' + gv + ',' + gv + ',' + Math.min(255, gv + (lv < 8 ? 9 : 0)) + ')'; ballsPath(w, k, function (b) { return b.kick <= 0 && Math.round(b.l * 8) === lv; }); g.fill(); }
+      w.balls.forEach(function (b) { if (b.kick <= 0) return; g.fillStyle = 'hsl(' + ((b.id * 47 + w.time * 120) % 360) + ',95%,' + (58 + 12 * b.kick) + '%)'; g.beginPath(); shapePath(b.x * k, b.y * k, b.r * k * cfg.size * (1 + 0.55 * b.kick)); g.fill(); });
+    } else if (w.type === 'redzone') {
       g.fillStyle = P.ball; ballsPath(w, k, function (b) { return !b.lead; }); g.fill();
     } else {
       for (var bk = 0; bk < 24; bk++) { var lo = bk * 15 + 7; g.fillStyle = P.hr ? 'hsl(' + (P.hr[0] + lo / 360 * (P.hr[1] - P.hr[0])) + ',92%,60%)' : P.ball; ballsPath(w, k, function (b) { return Math.floor((((b.hue % 360) + 360) % 360) / 15) === bk; }); g.fill(); }
@@ -383,9 +445,9 @@
     // text
     drawCaption(w);
     var txt = T.counter(w), sz = L.cntSize * (1 + 0.12 * popT); g.font = '800 ' + sz + 'px "Trebuchet MS",sans-serif'; var mw = g.measureText(txt).width, lim = cfg.fmt === 'h' ? W * 0.3 : W * 0.94; if (mw > lim) { sz = sz * lim / mw; g.font = '800 ' + sz + 'px "Trebuchet MS",sans-serif'; } g.textAlign = L.cntAlign; g.textBaseline = 'middle'; g.fillStyle = '#000'; g.fillText(txt, L.cntX + 3, L.cntY + 3); g.fillStyle = '#fff'; g.fillText(txt, L.cntX, L.cntY);
-    var prog = w.nseg ? w.redCount / w.nseg : Math.min(1, w.balls.length / w.cap), bw = Math.min(W * 0.7, 520), bx = cfg.fmt === 'h' ? L.cntX - bw : (W - bw) / 2;
+    var prog = w.progress != null ? w.progress : w.nseg ? w.redCount / w.nseg : Math.min(1, w.balls.length / w.cap), bw = Math.min(W * 0.7, 520), bx = cfg.fmt === 'h' ? L.cntX - bw : (W - bw) / 2;
     g.fillStyle = 'rgba(255,255,255,.12)'; g.fillRect(bx, L.barY, bw, 10); g.fillStyle = w.nseg ? P.ring : P.ball; g.fillRect(bx, L.barY, bw * prog, 10);
-    if (w.over && !(w.open && w.time - doneAt > 2.5)) { g.globalAlpha = Math.min(1, 0.4 + flash); var msg = { redzone: '100% RED!', multiply: 'MAX BALLS!', rainbow: 'RAINBOW!', doubleup: 'x' + w.balls.length + '!', fillcircle: 'FULLY LIT!', carillon: 'ENCORE!', spinner: 'SPUN OUT!', squeeze: 'PACKED!' }[w.type]; g.font = '900 ' + Math.round(W * (cfg.fmt === 'h' ? 0.07 : 0.14)) + 'px "Trebuchet MS",sans-serif'; g.textAlign = 'center'; g.fillStyle = '#000'; g.fillText(msg, L.cx + 4, L.cy + 4); g.fillStyle = '#ffe24d'; g.fillText(msg, L.cx, L.cy); g.globalAlpha = 1; }
+    if (w.over && !(w.open && w.time - doneAt > 2.5)) { g.globalAlpha = Math.min(1, 0.4 + flash); var msg = { redzone: '100% RED!', multiply: 'MAX BALLS!', rainbow: 'RAINBOW!', doubleup: 'x' + w.balls.length + '!', fillcircle: 'FULLY LIT!', carillon: 'ENCORE!', spinner: 'SPUN OUT!', squeeze: 'PACKED!', badapple: 'BAD APPLE!' }[w.type]; g.font = '900 ' + Math.round(W * (cfg.fmt === 'h' ? 0.07 : 0.14)) + 'px "Trebuchet MS",sans-serif'; g.textAlign = 'center'; g.fillStyle = '#000'; g.fillText(msg, L.cx + 4, L.cy + 4); g.fillStyle = '#ffe24d'; g.fillText(msg, L.cx, L.cy); g.globalAlpha = 1; }
   }
   function loop(ts) { var dt = Math.min(0.05, (ts - last) / 1000 || 0.016); last = ts; frame(dt); requestAnimationFrame(loop); }
 
@@ -394,6 +456,8 @@
 
   if (TEST) window.__cr = {
     start: function (type, o) { o = o || {}; cfg.type = type; if (o.fmt) { cfg.fmt = o.fmt; applyFormat(); } if (o.speed) cfg.speed = o.speed; if (o.mode) cfg.mode = o.mode; if (o.pal) cfg.pal = o.pal; if (o.shape) cfg.shape = o.shape; if (o.size) cfg.size = o.size; restart({ seed: o.seed }); },
+    vinfo: function () { var v = ba.vid; return v && { rs: v.readyState, ct: v.currentTime, p: v.paused, w: v.videoWidth, err: v.error && v.error.code }; },
+    ba: function () { return { t: ba.t, k: ba.k, hi: ba.hi, due: ba.due.slice(0, 5), lum: world.balls.reduce(function (a, b) { return a + b.l; }, 0) / world.balls.length }; },
     advance: function (sec) { var n = Math.round(sec * 60); for (var i = 0; i < n; i++) frame(1 / 60); },
     info: function () { return { type: world.type, balls: world.balls.length, red: world.redCount, over: world.over, open: !!world.open, time: world.time, notes: notesPlayed, bounces: world.bounces }; },
     loadTune: function (m, d, tm) { melody = m; durs = d; mtimes = tm; rFrom = 0; rTo = 100; restart({ seed: 5 }); }, lockLog: function () { return lock.log; }, setLock: function (v) { cfg.lock = v; },

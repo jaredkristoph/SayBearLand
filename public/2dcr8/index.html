@@ -58,6 +58,10 @@ input[type=range]{width:120px}
         <label><input type="checkbox" id="every" checked> soft notes on the other bounces (untick to hear only the main tune)</label>
         <label><input type="checkbox" id="lock" checked> Real song tempo: the balls get nudged so a bounce lands on every note (song / MIDI only)</label>
         <label>Tempo <select id="tempo" style="width:auto"><option value="1">Real speed</option><option value="0.75">75% (slower)</option><option value="0.5">Half speed</option></select></label>
+        <div id="baRow" hidden style="margin:6px 0;padding:8px;border:1px solid var(--line);border-radius:10px"><div style="font-size:13px;color:var(--dim)">Bad Apple video (your own file, .mp4/.webm; plays silently, only the balls' notes are heard)</div>
+          <label style="display:block;margin-top:6px">Video file <input id="vidFile" type="file" accept="video/*"></label>
+          <div style="font-size:12px;color:var(--dim);margin-top:4px">Using: <span id="vidName">none (built-in demo animation)</span> <button id="vidClear" type="button" style="width:auto;padding:2px 8px">clear</button></div>
+          <label style="display:block;margin-top:6px">Video offset (s) <input id="vidOff" type="number" step="0.1" value="0" style="width:80px"></label></div>
         <label><input type="checkbox" id="reveal"> Reveal mode: starts slow &amp; sparse, the tune becomes clear</label>
         <label><input type="checkbox" id="under"> original song softly underneath</label></div></div>
     <div><h2>4 · Style it</h2>

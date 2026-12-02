@@ -19,7 +19,7 @@ function run(type, seed, maxSec) {
   }
   return { w, t, peak, events, maxOut };
 }
-for (const type of Object.keys(C.TYPES)) {
+for (const type of Object.keys(C.TYPES).filter(t => t !== 'badapple')) { // badapple is ended by the game when the song finishes
   const res = [];
   for (const seed of [1, 2, 3]) {
     const r = run(type, seed, 150);
@@ -84,5 +84,20 @@ for (const type of Object.keys(C.TYPES)) {
   assert.ok(Math.abs(line[0].dur - 0.25) < 0.01 || line[0].dur > 0.2, 'merged note lasts both strikes: ' + line[0].dur);
   assert.strictEqual(C.midiMelody(notes, null, { melodyOnly: false, merge: false }).length, mel.length * 2, 'merge off keeps every strike');
   const dd = C.midiDurs(line); assert.ok(dd[3] > dd[2], 'the rest after note 4 lengthens its beat: ' + dd.slice(0, 5));
+}
+
+// Bad Apple mosaic: a packed, stable lattice; a strike displaces balls which then spring back
+{
+  const w = C.createWorld('badapple', { seed: 3 });
+  assert.ok(w.balls.length > 1500 && w.balls.length <= w.cap, 'lattice size ' + w.balls.length);
+  for (let i = 0; i < 120; i++) C.step(w, C.DT);
+  assert.ok(w.balls.every(b => Math.hypot(b.x - b.hx, b.y - b.hy) < 0.01), 'rest lattice is stable');
+  assert.ok(w.balls.every(b => Math.hypot(b.x, b.y) <= w.R - b.r + 0.01), 'all balls inside the ring');
+  const hit = C.strike(w, 0, 0, 1); assert.ok(hit && hit.kick === 1, 'strike kicks a ball');
+  let far = 0; for (let i = 0; i < 60; i++) { C.step(w, C.DT); far = Math.max(far, Math.hypot(hit.x - hit.hx, hit.y - hit.hy)); }
+  assert.ok(far > 5, 'kicked ball moves ' + far);
+  for (let i = 0; i < 600; i++) C.step(w, C.DT);
+  assert.ok(w.balls.every(b => Math.hypot(b.x - b.hx, b.y - b.hy) < 1), 'balls return home');
+  assert.ok(w.balls.every(b => Math.hypot(b.x, b.y) <= w.R - b.r + 0.01), 'still inside the ring');
 }
 console.log('2dcr8 core ok');

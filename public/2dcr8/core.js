@@ -145,6 +145,26 @@
       caption: function (w) { return [['Every ', '#fff'], ['ROD', '#ff9a4d'], [' hit\nSPLITS the ball', '#fff']]; },
       counter: function (w) { return 'Balls: ' + w.balls.length; }
     },
+    badapple: {
+      title: 'Bad Apple', blurb: 'A packed circle of balls plays the MIDI while their colours replay the Bad Apple video.',
+      cap: 2100, gravity: 0, nseg: 0,
+      setup: function (w) {
+        var sp = 14, rh = sp * 0.866, r = sp * 0.47, row = 0; w.minSp = 0; w.label = ''; w.progress = 0; w.mosaic = true;
+        for (var y = -w.R; y <= w.R; y += rh, row++) for (var x = -w.R + (row % 2 ? sp / 2 : 0); x <= w.R; x += sp) {
+          if (Math.hypot(x, y) > w.R - r - 1.5) continue;
+          var b = addBall(w, x, y, 0, 0, r, { hue: 0 }); b.hx = x; b.hy = y; b.l = 0; b.kick = 0;
+        }
+      },
+      bounce: function () { return 0; },
+      tick: function (w, dt) {
+        for (var i = 0; i < w.balls.length; i++) {
+          var b = w.balls[i]; b.vx += ((b.hx - b.x) * 70 - b.vx * 9) * dt; b.vy += ((b.hy - b.y) * 70 - b.vy * 9) * dt;
+          if (b.kick > 0) b.kick = Math.max(0, b.kick - dt * 2.2);
+        }
+      },
+      caption: function (w) { return [['BAD ', '#fff'], ['APPLE', '#ff4d6d'], ['\nevery ball is a pixel', '#fff']]; },
+      counter: function (w) { return w.label || ''; }
+    },
     squeeze: {
       title: 'Squeeze', blurb: 'Every bounce adds a ball, and the ring shrinks as the crowd grows.',
       cap: 360, gravity: 0, nseg: 0,
@@ -186,6 +206,15 @@
     }
   }
 
+  // a played note: kick the ball nearest (px,py) and ripple its neighbours
+  function strike(w, px, py, power) {
+    var best = null, bd = 1e12, i, b;
+    for (i = 0; i < w.balls.length; i++) { b = w.balls[i]; var d = (b.hx - px) * (b.hx - px) + (b.hy - py) * (b.hy - py); if (d < bd) { bd = d; best = b; } }
+    if (!best) return null; power = power || 1;
+    var a = w.rng() * 6.2832; best.vx += Math.cos(a) * 520 * power; best.vy += Math.sin(a) * 520 * power; best.kick = 1;
+    for (i = 0; i < w.balls.length; i++) { b = w.balls[i]; if (b === best) continue; var dx = b.hx - best.hx, dy = b.hy - best.hy, dd = Math.hypot(dx, dy); if (dd < 44 && dd > 0) { var f = (1 - dd / 44) * 150 * power; b.vx += dx / dd * f; b.vy += dy / dd * f; } }
+    return best;
+  }
   function createWorld(type, o) {
     o = o || {}; var T = TYPES[type]; if (!T) throw new Error('unknown type ' + type);
     var w = { type: type, T: T, rng: mulberry32(o.seed == null ? 1 : o.seed), R: o.R || 320, balls: [], events: [], time: 0, over: null, nextId: 1,
@@ -393,5 +422,5 @@
   var ODE = [[64,1],[64,1],[65,1],[67,1],[67,1],[65,1],[64,1],[62,1],[60,1],[60,1],[62,1],[64,1],[64,1.5],[62,.5],[62,2],[64,1],[64,1],[65,1],[67,1],[67,1],[65,1],[64,1],[62,1],[60,1],[60,1],[62,1],[64,1],[62,1.5],[60,.5],[60,2]];
   function demoMelody() { return ODE.map(function (p) { return foldXylo(p[0] + 12); }); }
 
-  return { DT: DT, TYPES: TYPES, createWorld: createWorld, step: step, advance: advance, mulberry32: mulberry32, foldXylo: foldXylo, melodyFromNotes: melodyFromNotes, melodyDurs: melodyDurs, demoDurs: demoDurs, parseMidi: parseMidi, midiMelody: midiMelody, midiTracks: midiTracks, midiToXylo: midiToXylo, midiDurs: midiDurs, createPlayer: createPlayer, demoMelody: demoMelody, XY_LOW: XY_LOW, XY_HIGH: XY_HIGH };
+  return { DT: DT, strike: strike, TYPES: TYPES, createWorld: createWorld, step: step, advance: advance, mulberry32: mulberry32, foldXylo: foldXylo, melodyFromNotes: melodyFromNotes, melodyDurs: melodyDurs, demoDurs: demoDurs, parseMidi: parseMidi, midiMelody: midiMelody, midiTracks: midiTracks, midiToXylo: midiToXylo, midiDurs: midiDurs, createPlayer: createPlayer, demoMelody: demoMelody, XY_LOW: XY_LOW, XY_HIGH: XY_HIGH };
 });
