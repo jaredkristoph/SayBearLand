@@ -6,7 +6,7 @@
   var cv = $('cv'), g = cv.getContext('2d');
   var FORMATS = { v: { W: 720, H: 1280 }, s: { W: 720, H: 720 }, h: { W: 1280, H: 720 } };
   var GAPS = { 0.35: 0.85, 0.5: 0.5, 0.85: 0.34, 1.3: 0.2 };
-  var cfg = { type: 'redzone', fmt: 'v', speed: 0.5, vol: 0.8, under: false, every: true, trails: false, reveal: false, inst: 'xylo', oct: 0, echo: 0.35, mode: 'classic', gm: 1, el: 1, perp: 0, seed: null, dmin: 50, dmax: 70, pal: 'fire', shape: 'circle', size: 1, cBall: null, cRing: null, cBg: null };
+  var cfg = { type: 'redzone', fmt: 'v', speed: 0.5, vol: 0.8, under: false, every: true, trails: false, reveal: false, inst: 'xylo', oct: 0, echo: 0.35, mode: 'classic', gm: 1, el: 1, perp: 0, seed: null, dmin: 50, dmax: 70, pal: 'fire', shape: 'circle', size: 1, cBall: null, cRing: null, cBg: null, lock: true, tempo: 1 };
   var PALS = { fire: { ball: '#ff6a4d', ring: '#ff6a4d', lead: '#b6f23a', bg: '#050507', hr: [0, 60] }, ocean: { ball: '#3ad0ff', ring: '#3a8bff', lead: '#fff27a', bg: '#03070d', hr: [170, 240] }, neon: { ball: '#ff3df0', ring: '#b84dff', lead: '#3dffb0', bg: '#07040d', hr: [270, 330] }, candy: { ball: '#ff8fc8', ring: '#ff5fa8', lead: '#7af0ff', bg: '#10060c', hr: [300, 360] }, forest: { ball: '#5dff8a', ring: '#2ecc71', lead: '#ffd84d', bg: '#030a05', hr: [90, 160] }, rainbow: { ball: '#ffd84d', ring: '#ff6a4d', lead: '#ffffff', bg: '#050507', hr: [0, 360], cyc: true }, mono: { ball: '#ffffff', ring: '#cfcfcf', lead: '#ffd84d', bg: '#000000', hr: null } };
   try { var sv = JSON.parse(localStorage.getItem('2dcr8') || '{}'); ['type', 'fmt'].forEach(function (k) { if (sv[k]) cfg[k] = sv[k]; }); if (sv.speed) cfg.speed = sv.speed >= 1.2 ? 1.3 : sv.speed >= 0.8 ? 0.85 : sv.speed <= 0.4 ? 0.35 : 0.5; ['pal', 'shape', 'size', 'cBall', 'cRing', 'cBg', 'inst', 'oct', 'echo', 'mode', 'every'].forEach(function (k) { if (sv[k] != null) cfg[k] = sv[k]; }); } catch (e) {}
   function save() { try { localStorage.setItem('2dcr8', JSON.stringify({ type: cfg.type, fmt: cfg.fmt, speed: cfg.speed, pal: cfg.pal, shape: cfg.shape, size: cfg.size, cBall: cfg.cBall, cRing: cfg.cRing, cBg: cfg.cBg, inst: cfg.inst, oct: cfg.oct, echo: cfg.echo, mode: cfg.mode, every: cfg.every })); } catch (e) {} }
@@ -53,8 +53,32 @@
   var mtimes = null, rFrom = 0, rTo = 100, melody = C.demoMelody(), durs = C.demoDurs(), melodyName = 'Ode to Joy (demo tune)', songBuf = null;
   function fmtT(s) { s = Math.max(0, Math.round(s)); return Math.floor(s / 60) + ':' + ('0' + (s % 60)).slice(-2); }
   function rangeIdx() { var n = melody.length; return [Math.floor(n * rFrom / 100), Math.max(Math.floor(n * rFrom / 100) + 1, Math.ceil(n * rTo / 100))]; }
+  // ---- tempo lock: the tune keeps the song's real timing and the balls are nudged so a bounce lands on every note ----
+  var lock = { k: 0, k0: 0, hi: 0, off: 1, t: 0, steered: -1, log: [] };
+  function lockActive() { return !!(cfg.lock && mtimes && mtimes.length === melody.length && melody.length > 1); }
+  function lockReset() { var r = rangeIdx(); lock.k = lock.k0 = r[0]; lock.hi = Math.min(r[1], melody.length); lock.off = 1; lock.t = 0; lock.steered = -1; lock.log = []; }
+  function lockDue(k) { return (mtimes[k] - mtimes[lock.k0]) / cfg.tempo + lock.off; }
+  function lockSteer(w) {
+    var k = lock.k; if (k >= lock.hi || lock.steered === k || w.open) return;
+    var rem = lockDue(k) - lock.t, sp = cfg.speed * (cfg.reveal ? 0.8 : 1), best = null, bg = 1e9, i, b, nat = false;
+    for (i = 0; i < w.balls.length; i++) {
+      b = w.balls[i]; var d = Math.hypot(b.x, b.y), gap = (w.R - b.r) - d, vr = d > 1 ? (b.x * b.vx + b.y * b.vy) / d : 0;
+      if (gap < bg) { bg = gap; best = b; }
+      if (vr > 30 && Math.abs(gap / vr / sp - rem) < 0.05) nat = true;   // a ball is already on course for the beat
+    }
+    if (nat) { lock.steered = k; return; }
+    if (!best || rem * sp > Math.max(0.12, Math.min(0.3, bg / 620))) return;
+    var d2 = Math.hypot(best.x, best.y), ux = d2 > 1 ? best.x / d2 : 1, uy = d2 > 1 ? best.y / d2 : 0, rs = Math.max(0.02, rem * sp), v = Math.max(300, Math.min(880, bg / rs)), nd = Math.max(0, (w.R - best.r) - v * rs);
+    best.x = ux * nd; best.y = uy * nd;   // set the run-up so the hit lands on the beat (a small hop if it was too far or too close)
+    best.vx = ux * v; best.vy = uy * v; lock.steered = k;
+  }
+  function lockNext(now) {
+    while (lock.k + 1 < lock.hi && lockDue(lock.k + 1) < lock.t - 0.18) lock.k++;   // fell behind: skip ahead instead of trailing
+    if (lock.k < lock.hi && lock.t >= lockDue(lock.k) - 0.07) { var m = melody[lock.k]; if (lock.log.length < 4000) lock.log.push([lock.t, lockDue(lock.k), lock.k]); lock.k++; return m; }
+    return null;
+  }
   function applyRange() {
-    var r = rangeIdx(); if (player) player.setRange(r[0], r[1]);
+    var r = rangeIdx(); if (player) player.setRange(r[0], r[1]); if (mtimes) lockReset();
     $('rngV').textContent = mtimes ? fmtT(mtimes[Math.min(r[0], mtimes.length - 1)]) + ' – ' + fmtT(mtimes[Math.min(r[1], mtimes.length) - 1]) : rFrom + '% – ' + rTo + '%';
   }
   function setSongLabel() { $('song').textContent = 'Melody: ' + melodyName + ' · ' + melody.length + ' notes'; }
@@ -101,9 +125,9 @@
   }
   $('rFrom').oninput = function () { rFrom = Math.min(+this.value, rTo - 1); this.value = rFrom; applyRange(); };
   $('rTo').oninput = function () { rTo = Math.max(+this.value, rFrom + 1); this.value = rTo; applyRange(); };
-  $('skipB').onclick = function () { if (player) { player.skip(8); status('Skipped ahead 8 notes.'); } };
+  $('skipB').onclick = function () { if (lockActive()) { lock.k0 = lock.k = Math.min(lock.hi - 1, lock.k + 8); lock.off = lock.t + 0.6; status('Skipped ahead 8 notes.'); } else if (player) { player.skip(8); status('Skipped ahead 8 notes.'); } };
   $('songStart').onclick = function () { if (player) { applyRange(); status('Back to the start of your chosen part.'); } };
-  document.addEventListener('keydown', function (e) { if (e.key === 's' && !/INPUT|SELECT|TEXTAREA/.test((e.target || {}).tagName || '') && player) player.skip(8); });
+  document.addEventListener('keydown', function (e) { if (e.key === 's' && !/INPUT|SELECT|TEXTAREA/.test((e.target || {}).tagName || '') && player) $('skipB').click(); });
   $('file').onchange = function () { loadSong(this.files[0]); };
   ['dragover', 'dragenter'].forEach(function (ev) { $('drop').addEventListener(ev, function (e) { e.preventDefault(); $('drop').classList.add('over'); }); });
   ['dragleave', 'drop'].forEach(function (ev) { $('drop').addEventListener(ev, function (e) { e.preventDefault(); $('drop').classList.remove('over'); }); });
@@ -120,6 +144,8 @@
   [].forEach.call(document.querySelectorAll('#spd button'), function (b) { b.classList.toggle('on', +b.dataset.s === cfg.speed); b.onclick = function () { cfg.speed = +b.dataset.s; [].forEach.call(document.querySelectorAll('#spd button'), function (x) { x.classList.toggle('on', x === b); }); if (player) player.setGap(GAPS[cfg.speed] || 0.34); save(); }; });
   $('vol').oninput = function () { cfg.vol = this.value / 100; if (master) master.gain.value = cfg.vol; };
   $('every').onchange = function () { cfg.every = this.checked; save(); };
+  $('lock').onchange = function () { cfg.lock = this.checked; if (world) restart(); };
+  $('tempo').onchange = function () { cfg.tempo = +this.value; if (mtimes) lockReset(); };
   $('reveal').onchange = function () { cfg.reveal = this.checked; if (player && !cfg.reveal) player.clearReveal(); };
   $('under').onchange = function () { cfg.under = this.checked; };
   function pal() { var p = PALS[cfg.pal] || PALS.fire; return { ball: cfg.cBall || p.ball, ring: cfg.cRing || p.ring, lead: p.lead, bg: cfg.cBg || p.bg, hr: cfg.cBall ? null : p.hr, cyc: p.cyc && !cfg.cRing }; }
@@ -241,9 +267,9 @@
     var ev = w.events, i, played = 0; if (!ev.length) return;
     var now = TEST ? w.time : (ctx ? ctx.currentTime : performance.now() / 1000), crowd = Math.max(0.3, 1 - w.balls.length / 1400);
     for (i = 0; i < ev.length; i++) {
-      var e = ev[i], m = player.next(now);
+      var e = ev[i], m = lockActive() ? lockNext(now) : player.next(now);
       if (m != null) { notesPlayed++; xylo(m, (0.6 + 0.4 * e.impact) * crowd, false); }                       // main tune note: full voice
-      else if (cfg.every && played < 12) { var cn = player.current(); if (cn != null) { played++; notesPlayed++; xylo(cn, (0.1 + 0.1 * e.impact) * crowd, true); } } // every other bounce: its own soft note
+      else if (cfg.every && played < 12) { var cn = lockActive() ? (lock.k > lock.k0 ? melody[lock.k - 1] : null) : player.current(); if (cn != null) { played++; notesPlayed++; xylo(cn, (0.1 + 0.1 * e.impact) * crowd, true); } } // every other bounce: its own soft note
       pulse = Math.min(1, pulse + 0.25 * e.impact + (e.spawned ? 0.15 : 0));
       if (flashes.length < 40) flashes.push({ ang: e.ang, life: 1, hue: e.hit ? 12 : e.hue, big: e.spawned ? 1 : 0.6 });
       if (parts.length < 160) for (var k = 0; k < (e.spawned ? 4 : 2); k++) { var a = e.ang + Math.PI + (Math.random() - .5) * 1.6, sp = 80 + Math.random() * 160; parts.push({ x: e.x, y: e.y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, life: 0.5 + Math.random() * 0.3, hue: e.hit ? 12 : e.hue }); }
@@ -254,6 +280,7 @@
     if (!world) return;
     var w = world;
     if (!w.over) {
+      if (lockActive()) { lock.t += dt; lockSteer(w); }
       var prog0 = w.nseg ? w.redCount / w.nseg : Math.min(1, w.balls.length / w.cap), rv = cfg.reveal ? Math.min(1, prog0 * 1.25) : 1; if (cfg.reveal) player.setReveal(rv);
       acc += dt * cfg.speed * (cfg.reveal ? 0.55 + 0.45 * rv : 1); var n = 0;
       while (acc >= C.DT && n < 16) { C.step(w, C.DT); acc -= C.DT; n++; }
@@ -356,6 +383,7 @@
     start: function (type, o) { o = o || {}; cfg.type = type; if (o.fmt) { cfg.fmt = o.fmt; applyFormat(); } if (o.speed) cfg.speed = o.speed; if (o.mode) cfg.mode = o.mode; if (o.pal) cfg.pal = o.pal; if (o.shape) cfg.shape = o.shape; if (o.size) cfg.size = o.size; restart({ seed: o.seed }); },
     advance: function (sec) { var n = Math.round(sec * 60); for (var i = 0; i < n; i++) frame(1 / 60); },
     info: function () { return { type: world.type, balls: world.balls.length, red: world.redCount, over: world.over, open: !!world.open, time: world.time, notes: notesPlayed, bounces: world.bounces }; },
+    loadTune: function (m, d, tm) { melody = m; durs = d; mtimes = tm; rFrom = 0; rTo = 100; restart({ seed: 5 }); }, lockLog: function () { return lock.log; }, setLock: function (v) { cfg.lock = v; },
     search: function (lo, hi) { return searchSeed(lo, hi); }, surprise: function () { surprise(); }, setReveal: function (v) { cfg.reveal = v; }, skip: function (n) { player.skip(n); }, setRange: function (a, b) { rFrom = a; rTo = b; applyRange(); }, setMelody: function (m) { melody = m; durs = null; }
   };
 })();
