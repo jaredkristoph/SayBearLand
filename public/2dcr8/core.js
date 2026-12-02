@@ -169,6 +169,7 @@
             bs.forEach(function (bb) { var bi = 0, bd = 1e12; for (var f = 0; f < left; f++) { var q = w.slots[free[f]], d2 = (q[0] - bb.x) * (q[0] - bb.x) + (q[1] - bb.y) * (q[1] - bb.y); if (d2 < bd) { bd = d2; bi = f; } } var sl = w.slots[free[bi]]; bb.hx = sl[0]; bb.hy = sl[1]; free[bi] = free[--left]; });
             w.phase = 'settle'; w.ghost = true; w.settleT = 0;
           }
+          for (i = 0; i < bs.length; i++) if (bs[i].kick > 0) bs[i].kick = Math.max(0, bs[i].kick - dt * 2.2);
           return;
         }
         for (i = 0; i < bs.length; i++) {

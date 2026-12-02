@@ -304,29 +304,25 @@
     try { ba.px = ba.sg.getImageData(0, 0, 64, 64).data; } catch (e) { ba.px = null; }
     if (!ba.px) return; var R2 = w.R * 2, bs = w.balls, i, b, ix, iy, o, l;
     for (i = 0; i < bs.length; i++) {
-      b = bs[i]; ix = Math.min(63, Math.max(0, Math.floor((b.hx / R2 + 0.5) * 64))); iy = Math.min(63, Math.max(0, Math.floor((b.hy / R2 + 0.5) * 64)));
+      b = bs[i]; var sx = b.hx != null ? b.hx : b.x, sy = b.hy != null ? b.hy : b.y; ix = Math.min(63, Math.max(0, Math.floor((sx / R2 + 0.5) * 64))); iy = Math.min(63, Math.max(0, Math.floor((sy / R2 + 0.5) * 64)));
       o = (iy * 64 + ix) * 4; l = (ba.px[o] * 0.3 + ba.px[o + 1] * 0.59 + ba.px[o + 2] * 0.11) / 255; l = l < 0.12 ? 0 : l > 0.88 ? 1 : l;
       b.l += (l - b.l) * 0.65;
     }
   }
   function baFire(w, k) {
     var m = melody[k], rr = w.R * 0.88, px = ((m - C.XY_LOW) / (C.XY_HIGH - C.XY_LOW) - 0.5) * 2 * rr, lim = Math.sqrt(Math.max(1, rr * rr - px * px)), py = (Math.random() * 2 - 1) * lim * 0.95;
-    notesPlayed++; xylo(m, 0.85, false); C.strike(w, px, py, 1); pulse = Math.min(1, pulse + 0.3);
+    notesPlayed++; xylo(m, 0.85, false);
+    if (w.phase === 'play') C.strike(w, px, py, 1); else { var nb = null, nd = 1e12; w.balls.forEach(function (b) { var d = (b.x - px) * (b.x - px) + (b.y - py) * (b.y - py); if (d < nd) { nd = d; nb = b; } }); if (nb) nb.kick = 1; } pulse = Math.min(1, pulse + 0.3);
     if (flashes.length < 40) flashes.push({ ang: Math.atan2(py, px), life: 1, hue: (m * 13) % 360, big: 0.6 });
   }
   function baFrame(w, dt) {
-    if (w.phase !== 'play') { // intro: one ball bounces and triples until the circle is packed (each bounce pings a note of the tune)
-      var ev = w.events, n = Math.min(ev.length, 5), q, span = Math.max(1, ba.hi - ba.k0);
-      for (q = 0; q < n; q++) { var e = ev[q]; xylo(melody[ba.k0 + (ba.intro++ % span)], 0.35 + 0.35 * e.impact, false); notesPlayed++; pulse = Math.min(1, pulse + 0.12); if (flashes.length < 40) flashes.push({ ang: e.ang, life: 1, hue: e.spawned ? 200 : 20, big: e.spawned ? 1 : 0.5 }); }
-      w.label = w.phase === 'grow' ? w.balls.length + ' balls' : 'Get ready…'; w.progress = Math.min(1, w.balls.length / w.cap);
-      return;
-    }
+    var ev = w.events, q; for (q = 0; q < Math.min(ev.length, 5); q++) { pulse = Math.min(1, pulse + 0.1); if (flashes.length < 40) flashes.push({ ang: ev[q].ang, life: 1, hue: ev[q].spawned ? 200 : 20, big: ev[q].spawned ? 1 : 0.5 }); }
     ba.t += dt;
     while (ba.k < ba.hi && ba.due[ba.k] <= ba.t) { baFire(w, ba.k); ba.k++; }
     var v = ba.vid;
     if (v) { try { var tg = baVidT(ba.t); v.playbackRate = Math.max(0.25, cfg.tempo); if (ba.t >= 1) { if (v.paused) { v.currentTime = tg; var pr = v.play(); if (pr && pr.catch) pr.catch(function () {}); } else if (Math.abs(v.currentTime - tg) > 0.3) v.currentTime = tg; } } catch (e) {} }
     baSample(w);
-    var endT = ba.hi > ba.k0 ? ba.due[ba.hi - 1] : 1, sec = Math.min(Math.max(0, ba.t - 1), Math.max(0, endT - 1)); w.label = '';
+    var endT = ba.hi > ba.k0 ? ba.due[ba.hi - 1] : 1, sec = Math.min(Math.max(0, ba.t - 1), Math.max(0, endT - 1)); w.label = w.phase === 'grow' ? w.balls.length + ' balls' : '';
     w.progress = Math.max(0, Math.min(1, sec / Math.max(1, endT - 1)));
     if (ba.k >= ba.hi && ba.t > endT + 2 && !w.over) { w.over = 'complete'; if (ba.vid) try { ba.vid.pause(); } catch (e) {} }
   }
