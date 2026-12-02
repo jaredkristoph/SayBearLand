@@ -318,15 +318,40 @@
       var dn = Object.keys(distinct).length, rep = same / Math.max(1, n - 1);
       var sc = Math.min(n, 400) * (avg >= 55 ? 1 : 0.45) * (1 - 0.6 * poly) * (avg > 92 ? 0.5 : 1) * (0.25 + Math.min(1, dn / 8)) * (1 - 0.8 * rep);
       var tr = +k.split(':')[0], prog = notes.progs ? notes.progs[k] : null, nm = notes.names && notes.names[tr];
-      out.push({ key: k, name: (nm || 'Track ' + (tr + 1)) + (prog != null ? ' · ' + FAMILIES[prog >> 3] : ''), n: n, avg: Math.round(avg), avgName: noteName(Math.round(avg)), score: sc, line: top });
+      out.push({ key: k, name: (nm || 'Track ' + (tr + 1)) + (prog != null ? ' · ' + FAMILIES[prog >> 3] : ''), n: n, avg: Math.round(avg), avgName: noteName(Math.round(avg)), score: sc, line: top, raw: g });
     });
     out.sort(function (a, b) { return b.score - a.score; });
     return out;
   }
+  // Separates the tune from the backing inside one line: the top note of each chord, minus the low (bass) cluster,
+  // and merges "re-struck" pairs (a piano arrangement playing every melody note twice) back into single longer notes.
+  function midiLine(tk, opt) {
+    opt = opt || {}; var top = tk.line.slice(), i;
+    if (opt.melodyOnly !== false && top.length > 20) { // drop notes well below the tune's own register around them (the bass moving while the melody rests)
+      var keep = [], lo = 0, hi = 0;
+      for (i = 0; i < top.length; i++) {
+        while (top[lo].t < top[i].t - 1.6) lo++; while (hi < top.length && top[hi].t <= top[i].t + 1.6) hi++;
+        var w = []; for (var j = lo; j < hi; j++) w.push(top[j].midi); w.sort(function (a, b) { return a - b; });
+        if (top[i].midi >= w[Math.floor((w.length - 1) * 0.75)] - 7) keep.push(top[i]);
+      }
+      if (keep.length >= top.length * 0.3) top = keep;
+    }
+    if (opt.merge !== false && top.length > 8) {
+      var runs = [], cur = [top[0]];
+      for (i = 1; i < top.length; i++) { var pv = top[i - 1]; if (top[i].midi === pv.midi && top[i].t - pv.t < Math.max(0.05, pv.dur * 1.6)) cur.push(top[i]); else { runs.push(cur); cur = [top[i]]; } }
+      runs.push(cur);
+      var even = runs.filter(function (r) { return r.length % 2 === 0; }).length;
+      if (even >= runs.length * 0.85 && runs.some(function (r) { return r.length > 1; })) {
+        var out = []; runs.forEach(function (r) { for (var j = 0; j < r.length; j += 2) { var a = r[j], z = r[Math.min(j + 1, r.length - 1)]; out.push({ t: a.t, dur: z.t + z.dur - a.t, midi: a.midi, ch: a.ch, tr: a.tr, vel: a.vel }); } });
+        top = out;
+      }
+    }
+    return top;
+  }
   // Picks the line that carries the tune: melodic (varied pitches, not one repeated note), single notes, mid-high register.
-  function midiMelody(notes, key) {
-    var ts = midiTracks(notes), i; if (key) for (i = 0; i < ts.length; i++) if (ts[i].key === key) return ts[i].line;
-    return ts.length ? ts[0].line : [];
+  function midiMelody(notes, key, opt) {
+    var ts = midiTracks(notes), i, tk = ts[0]; if (key) for (i = 0; i < ts.length; i++) if (ts[i].key === key) tk = ts[i];
+    return tk ? midiLine(tk, opt) : [];
   }
   // Keep the tune's shape: shift the whole line by octaves into the xylophone range instead of folding note by note.
   function midiToXylo(line) {

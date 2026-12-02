@@ -69,4 +69,20 @@ for (const type of Object.keys(C.TYPES)) {
   assert.ok(C.midiDurs(line).every(x => x === 1), 'even rhythm stays even');
   assert.throws(() => C.parseMidi(new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14])), 'rejects non-midi');
 }
+
+// A one-track piano arrangement: melody notes struck twice (16ths) over a low bass, with rests in the melody
+{
+  function vlq(n) { const b = [n & 127]; n >>= 7; while (n) { b.unshift((n & 127) | 128); n >>= 7; } return b; }
+  const ev = [], mel = [75, 77, 78, 80, 82, 80, 78, 77, 75, 77, 78, 80]; let pend = 0;
+  const on = (dt, n) => ev.push([...vlq(dt), 0x90, n, 90]), off = (dt, n) => ev.push([...vlq(dt), 0x80, n, 0]);
+  mel.forEach((n, i) => { // two 16ths at 120 ticks each, bass under every note, a 16th rest after note 4
+    on(pend, n); on(0, 51); off(120, n); off(0, 51); on(0, n); on(0, 51); off(120, n); off(0, 51); pend = (i === 3) ? 120 : 0; });
+  const body = []; ev.forEach(e => body.push(...e)); body.push(0, 0xFF, 0x2F, 0);
+  const file = new Uint8Array([0x4D, 0x54, 0x68, 0x64, 0, 0, 0, 6, 0, 0, 0, 1, 0x01, 0xE0, 0x4D, 0x54, 0x72, 0x6B, (body.length >>> 24) & 255, (body.length >> 16) & 255, (body.length >> 8) & 255, body.length & 255, ...body]);
+  const notes = C.parseMidi(file), line = C.midiMelody(notes);
+  assert.deepStrictEqual(line.map(n => n.midi), mel, 'bass dropped and doubled notes merged');
+  assert.ok(Math.abs(line[0].dur - 0.25) < 0.01 || line[0].dur > 0.2, 'merged note lasts both strikes: ' + line[0].dur);
+  assert.strictEqual(C.midiMelody(notes, null, { melodyOnly: false, merge: false }).length, mel.length * 2, 'merge off keeps every strike');
+  const dd = C.midiDurs(line); assert.ok(dd[3] > dd[2], 'the rest after note 4 lengthens its beat: ' + dd.slice(0, 5));
+}
 console.log('2dcr8 core ok');

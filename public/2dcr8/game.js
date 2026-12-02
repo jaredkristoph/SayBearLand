@@ -73,10 +73,11 @@
       midiNotes = C.parseMidi(new Uint8Array(ab)); midiBase = file.name.replace(/\.[^.]+$/, '');
       var ts = C.midiTracks(midiNotes); if (!ts.length) { status('That MIDI has no clear melody line. Try another.'); return; }
       var sel = $('trackSel'); sel.innerHTML = ''; ts.forEach(function (t, i) { var o = document.createElement('option'); o.value = t.key; o.textContent = (i === 0 ? '★ ' : '') + t.name + ' · ' + t.n + ' notes · ~' + t.avgName; sel.appendChild(o); });
-      $('trackRow').hidden = false; useMidiLine(ts[0].line, midiBase);
+      $('trackRow').hidden = false; reMidi();
     }).catch(function () { status('Could not read that MIDI file.'); });
   }
-  $('trackSel').onchange = function () { if (midiNotes) useMidiLine(C.midiMelody(midiNotes, this.value), midiBase); };
+  function reMidi() { if (midiNotes) useMidiLine(C.midiMelody(midiNotes, $('trackSel').value, { melodyOnly: $('melOnly').checked }), midiBase); }
+  $('trackSel').onchange = reMidi; $('melOnly').onchange = reMidi;
   function loadSong(file) {
     if (!file) return; initAudio();
     if (/\.midi?$/i.test(file.name) || /midi/i.test(file.type || '')) { loadMidi(file); return; }
