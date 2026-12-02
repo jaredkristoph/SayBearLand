@@ -54,13 +54,26 @@
   function fmtT(s) { s = Math.max(0, Math.round(s)); return Math.floor(s / 60) + ':' + ('0' + (s % 60)).slice(-2); }
   function rangeIdx() { var n = melody.length; return [Math.floor(n * rFrom / 100), Math.max(Math.floor(n * rFrom / 100) + 1, Math.ceil(n * rTo / 100))]; }
   // ---- tempo lock: the tune keeps the song's real timing and the balls are nudged so a bounce lands on every note ----
-  var lock = { k: 0, k0: 0, hi: 0, off: 1, t: 0, steered: -1, log: [] };
+  var lock = { k: 0, k0: 0, hi: 0, off: 1, t: 0, steered: -1, log: [], started: false };
   function lockActive() { return !!(cfg.lock && mtimes && mtimes.length === melody.length && melody.length > 1); }
-  function lockReset() { var r = rangeIdx(); lock.k = lock.k0 = r[0]; lock.hi = Math.min(r[1], melody.length); lock.off = 1; lock.t = 0; lock.steered = -1; lock.log = []; }
+  function lockReset() { var r = rangeIdx(); lock.k = lock.k0 = r[0]; lock.hi = Math.min(r[1], melody.length); lock.off = 1; lock.t = 0; lock.steered = -1; lock.log = []; lock.started = false; }
   function lockDue(k) { return (mtimes[k] - mtimes[lock.k0]) / cfg.tempo + lock.off; }
   function lockSteer(w) {
     var k = lock.k; if (k >= lock.hi || lock.steered === k || w.open) return;
+    if (!lock.started) return;   // the very first note simply waits for the first natural bounce
     var rem = lockDue(k) - lock.t, sp = cfg.speed * (cfg.reveal ? 0.8 : 1), best = null, bg = 1e9, i, b, nat = false;
+    if (w.balls.length < 6) { // few balls: only a gentle turn of a ball already heading that way, never a hop or a sudden pull
+      var pick = null, pe = 0.045, pv = null;
+      for (i = 0; i < w.balls.length; i++) {
+        b = w.balls[i]; var dd = Math.hypot(b.x, b.y), s = Math.hypot(b.vx, b.vy); if (dd < 1 || s < 120) continue;
+        var ux = b.x / dd, uy = b.y / dd, cx = b.vx / s, cy = b.vy / s, ang = Math.acos(Math.max(-1, Math.min(1, cx * ux + cy * uy))), turn = Math.min(ang, 0.7), sg = (cx * uy - cy * ux) > 0 ? -1 : 1;
+        var ca = Math.cos(sg * turn), sa = Math.sin(sg * turn), nx = cx * ca - cy * sa, ny = cx * sa + cy * ca, vr = s * (nx * ux + ny * uy), gap2 = (w.R - b.r) - dd;
+        if (vr < 80) continue;
+        var e = Math.abs(gap2 / vr / sp - rem); if (e < pe) { pe = e; pick = b; pv = [nx * s, ny * s]; }
+      }
+      if (pick) { pick.vx = pv[0]; pick.vy = pv[1]; lock.steered = k; }
+      return;
+    }
     for (i = 0; i < w.balls.length; i++) {
       b = w.balls[i]; var d = Math.hypot(b.x, b.y), gap = (w.R - b.r) - d, vr = d > 1 ? (b.x * b.vx + b.y * b.vy) / d : 0;
       if (gap < bg) { bg = gap; best = b; }
@@ -72,9 +85,9 @@
     best.x = ux * nd; best.y = uy * nd;   // set the run-up so the hit lands on the beat (a small hop if it was too far or too close)
     best.vx = ux * v; best.vy = uy * v; lock.steered = k;
   }
-  function lockNext(now) {
-    while (lock.k + 1 < lock.hi && lockDue(lock.k + 1) < lock.t - 0.18) lock.k++;   // fell behind: skip ahead instead of trailing
-    if (lock.k < lock.hi && lock.t >= lockDue(lock.k) - 0.07) { var m = melody[lock.k]; if (lock.log.length < 4000) lock.log.push([lock.t, lockDue(lock.k), lock.k]); lock.k++; return m; }
+  function lockNext(now, nb) {
+    while (nb >= 6 && lock.k + 1 < lock.hi && lockDue(lock.k + 1) < lock.t - 0.18) lock.k++;   // fell behind: skip ahead instead of trailing
+    if (lock.k < lock.hi && (!lock.started || lock.t >= lockDue(lock.k) - 0.07)) { var m = melody[lock.k]; if (!lock.started) { lock.started = true; lock.off = lock.t; } else if (nb < 6) lock.off += Math.max(0, lock.t - lockDue(lock.k)); if (lock.log.length < 4000) lock.log.push([lock.t, lockDue(lock.k), lock.k]); lock.k++; return m; }
     return null;
   }
   function applyRange() {
@@ -267,7 +280,7 @@
     var ev = w.events, i, played = 0; if (!ev.length) return;
     var now = TEST ? w.time : (ctx ? ctx.currentTime : performance.now() / 1000), crowd = Math.max(0.3, 1 - w.balls.length / 1400);
     for (i = 0; i < ev.length; i++) {
-      var e = ev[i], m = lockActive() ? lockNext(now) : player.next(now);
+      var e = ev[i], m = lockActive() ? lockNext(now, w.balls.length) : player.next(now);
       if (m != null) { notesPlayed++; xylo(m, (0.6 + 0.4 * e.impact) * crowd, false); }                       // main tune note: full voice
       else if (cfg.every && played < 12) { var cn = lockActive() ? (lock.k > lock.k0 ? melody[lock.k - 1] : null) : player.current(); if (cn != null) { played++; notesPlayed++; xylo(cn, (0.1 + 0.1 * e.impact) * crowd, true); } } // every other bounce: its own soft note
       pulse = Math.min(1, pulse + 0.25 * e.impact + (e.spawned ? 0.15 : 0));
