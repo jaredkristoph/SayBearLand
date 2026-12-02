@@ -181,7 +181,7 @@
           if (worst < 0.8 || w.settleT > 4) { w.phase = 'play'; w.ghost = false; for (i = 0; i < bs.length; i++) { b = bs[i]; b.x = b.hx; b.y = b.hy; b.vx = b.vy = 0; } }
         }
       },
-      caption: function (w) { return w.phase === 'play' ? [['BAD ', '#fff'], ['APPLE', '#ff4d6d'], ['\nevery ball is a pixel', '#fff']] : [['One ball ', '#fff'], ['TRIPLES', '#ff4d6d'], ['\non every bounce', '#fff']]; },
+      caption: function (w) { return [['One ball ', '#fff'], ['TRIPLES', '#ff4d6d'], ['\non every bounce', '#fff']]; },
       counter: function (w) { return w.label || ''; }
     },
     squeeze: {
