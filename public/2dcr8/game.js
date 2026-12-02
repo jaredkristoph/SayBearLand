@@ -326,7 +326,7 @@
     var v = ba.vid;
     if (v) { try { var tg = baVidT(ba.t); v.playbackRate = Math.max(0.25, cfg.tempo); if (ba.t >= 1) { if (v.paused) { v.currentTime = tg; var pr = v.play(); if (pr && pr.catch) pr.catch(function () {}); } else if (Math.abs(v.currentTime - tg) > 0.3) v.currentTime = tg; } } catch (e) {} }
     baSample(w);
-    var endT = ba.hi > ba.k0 ? ba.due[ba.hi - 1] : 1, sec = Math.min(Math.max(0, ba.t - 1), Math.max(0, endT - 1)); w.label = fmtT(sec) + ' / ' + fmtT(Math.max(0, endT - 1));
+    var endT = ba.hi > ba.k0 ? ba.due[ba.hi - 1] : 1, sec = Math.min(Math.max(0, ba.t - 1), Math.max(0, endT - 1)); w.label = '';
     w.progress = Math.max(0, Math.min(1, sec / Math.max(1, endT - 1)));
     if (ba.k >= ba.hi && ba.t > endT + 2 && !w.over) { w.over = 'complete'; if (ba.vid) try { ba.vid.pause(); } catch (e) {} }
   }
