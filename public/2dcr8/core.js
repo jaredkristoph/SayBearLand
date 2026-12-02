@@ -271,6 +271,56 @@
     var out = io.map(function (x) { var r = x / med, best = 1, bd = 9; q.forEach(function (v) { if (Math.abs(v - r) < bd) { bd = Math.abs(v - r); best = v; } }); return best; });
     out.push(1); return out;
   }
+
+  // ---- MIDI files -> melody -------------------------------------------------------------------
+  // Reads a Standard MIDI File (format 0 or 1) into notes [{t (s), dur (s), midi, ch, tr, vel}], honouring tempo changes.
+  function parseMidi(bytes) {
+    var d = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes), p = 0;
+    function u32() { var v = ((d[p] << 24) | (d[p + 1] << 16) | (d[p + 2] << 8) | d[p + 3]) >>> 0; p += 4; return v; }
+    function u16() { var v = (d[p] << 8) | d[p + 1]; p += 2; return v; }
+    function tag() { var s = String.fromCharCode(d[p], d[p + 1], d[p + 2], d[p + 3]); p += 4; return s; }
+    if (d.length < 14 || tag() !== 'MThd') throw new Error('not a midi file');
+    var hl = u32(), fmt = u16(), ntr = u16(), div = u16(); p = 8 + hl;
+    var ppq = (div & 0x8000) ? 480 : (div || 480), tempos = [[0, 500000]], raw = [], tr;
+    for (tr = 0; tr < ntr && p + 8 <= d.length; tr++) {
+      var id = tag(), len = u32(), end = Math.min(d.length, p + len), tick = 0, run = 0, open = {};
+      if (id !== 'MTrk') { p = end; tr--; continue; }
+      while (p < end) {
+        var dv = 0, b; do { b = d[p++]; dv = (dv << 7) | (b & 127); } while ((b & 128) && p < end); tick += dv;
+        var st = d[p]; if (st < 0x80) { st = run; } else { p++; if (st < 0xF0) run = st; }
+        if (st === 0xFF) { var mt = d[p++], ml = 0; do { b = d[p++]; ml = (ml << 7) | (b & 127); } while (b & 128); if (mt === 0x51 && ml === 3) tempos.push([tick, (d[p] << 16) | (d[p + 1] << 8) | d[p + 2]]); p += ml; if (mt === 0x2F) break; }
+        else if (st === 0xF0 || st === 0xF7) { var sl = 0; do { b = d[p++]; sl = (sl << 7) | (b & 127); } while (b & 128); p += sl; }
+        else {
+          var ty = st & 0xF0, ch = st & 15, a = d[p++], v = (ty === 0xC0 || ty === 0xD0) ? 0 : d[p++];
+          if (ty === 0x90 && v > 0) { var k = ch * 128 + a; if (open[k] == null) open[k] = []; open[k].push([tick, v]); }
+          else if (ty === 0x80 || (ty === 0x90 && v === 0)) { var q = open[ch * 128 + a]; if (q && q.length) { var o = q.shift(); raw.push({ t0: o[0], t1: tick, midi: a, ch: ch, tr: tr, vel: o[1] }); } }
+        }
+      }
+      for (var kk in open) open[kk].forEach(function (o) { raw.push({ t0: o[0], t1: tick, midi: kk % 128, ch: (kk / 128) | 0, tr: tr, vel: o[1] }); });
+      p = end;
+    }
+    tempos.sort(function (x, y) { return x[0] - y[0]; });
+    var segs = [], acc = 0, i; for (i = 0; i < tempos.length; i++) { if (i) acc += (tempos[i][0] - tempos[i - 1][0]) * tempos[i - 1][1] / 1e6 / ppq; segs.push([tempos[i][0], acc, tempos[i][1]]); }
+    function sec(tk) { var s = segs[0]; for (var j = 0; j < segs.length; j++) if (segs[j][0] <= tk) s = segs[j]; return s[1] + (tk - s[0]) * s[2] / 1e6 / ppq; }
+    return raw.map(function (n) { var t = sec(n.t0); return { t: t, dur: Math.max(0.02, sec(n.t1) - t), midi: n.midi, ch: n.ch, tr: n.tr, vel: n.vel }; }).sort(function (x, y) { return x.t - y.t || y.midi - x.midi; });
+  }
+  // Picks the line that carries the tune (not drums, mostly single notes, higher register), thins chords to their top note.
+  function midiMelody(notes) {
+    var groups = {}, best = null, bs = -1;
+    (notes || []).forEach(function (n) { if (n.ch === 9) return; var k = n.tr + ':' + n.ch; (groups[k] = groups[k] || []).push(n); });
+    Object.keys(groups).forEach(function (k) {
+      var g = groups[k]; if (g.length < 4) return;
+      var top = chordTop(g), avg = top.reduce(function (s, n) { return s + n.midi; }, 0) / top.length, poly = 1 - top.length / g.length;
+      var sc = top.length * (avg >= 55 ? 1 : 0.45) * (1 - 0.6 * poly) * (avg > 90 ? 0.5 : 1);
+      if (sc > bs) { bs = sc; best = top; }
+    });
+    return best || [];
+  }
+  function chordTop(g) { // notes starting within 40 ms of each other count as one chord; keep the highest
+    var out = [], i = 0; g = g.slice().sort(function (a, b) { return a.t - b.t; });
+    while (i < g.length) { var j = i, hi = g[i]; while (j + 1 < g.length && g[j + 1].t - g[i].t < 0.04) { j++; if (g[j].midi > hi.midi) hi = g[j]; } out.push(hi); i = j + 1; }
+    return out;
+  }
   function demoDurs() { return ODE.map(function (p) { return p[1]; }); }
   // Steady cadence: a bounce only sounds the next melody note if enough time has passed.
   function createPlayer(melody, minGap, durs) {
@@ -291,5 +341,5 @@
   var ODE = [[64,1],[64,1],[65,1],[67,1],[67,1],[65,1],[64,1],[62,1],[60,1],[60,1],[62,1],[64,1],[64,1.5],[62,.5],[62,2],[64,1],[64,1],[65,1],[67,1],[67,1],[65,1],[64,1],[62,1],[60,1],[60,1],[62,1],[64,1],[62,1.5],[60,.5],[60,2]];
   function demoMelody() { return ODE.map(function (p) { return foldXylo(p[0] + 12); }); }
 
-  return { DT: DT, TYPES: TYPES, createWorld: createWorld, step: step, advance: advance, mulberry32: mulberry32, foldXylo: foldXylo, melodyFromNotes: melodyFromNotes, melodyDurs: melodyDurs, demoDurs: demoDurs, createPlayer: createPlayer, demoMelody: demoMelody, XY_LOW: XY_LOW, XY_HIGH: XY_HIGH };
+  return { DT: DT, TYPES: TYPES, createWorld: createWorld, step: step, advance: advance, mulberry32: mulberry32, foldXylo: foldXylo, melodyFromNotes: melodyFromNotes, melodyDurs: melodyDurs, demoDurs: demoDurs, parseMidi: parseMidi, midiMelody: midiMelody, createPlayer: createPlayer, demoMelody: demoMelody, XY_LOW: XY_LOW, XY_HIGH: XY_HIGH };
 });

@@ -46,4 +46,24 @@ for (const type of Object.keys(C.TYPES)) {
   const mk=(el)=>{const w=C.createWorld('multiply',{seed:2,el}); C.advance(w,4); let s=0; w.balls.forEach(b=>s+=Math.hypot(b.vx,b.vy)); return s/w.balls.length;}; assert.ok(mk(0.5)<mk(1),'lower bounciness is slower');
   const kp=C.createWorld('multiply',{seed:2,el:0.5,perp:60}); C.advance(kp,6); const av=(w)=>w.balls.reduce((s,b)=>s+Math.hypot(b.vx,b.vy),0)/w.balls.length; const nk=C.createWorld('multiply',{seed:2,el:0.5}); C.advance(nk,6); assert.ok(av(kp)>av(nk)+10,'keep moving raises speed '+av(kp)+' vs '+av(nk)); }
 { const pl=C.createPlayer([72,74,76,77,79,81],0.1); pl.setRange(2,4); const got=[]; let tt=0; for(let s=0;s<60;s++){const m=pl.next(tt); if(m!=null)got.push(m); tt+=0.1;} assert.deepStrictEqual(got.slice(0,4),[76,77,76,77]); const p2=C.createPlayer([72,74,76,77,79,81],0.1); p2.skip(3); assert.strictEqual(p2.next(0),77); }
+
+// MIDI import: a tiny hand-built file with a bass line, a melody (with tempo change) and drums
+{
+  function vlq(n) { const b = [n & 127]; n >>= 7; while (n) { b.unshift((n & 127) | 128); n >>= 7; } return b; }
+  function trk(ev) { const b = []; ev.forEach(e => b.push(...e)); b.push(0, 0xFF, 0x2F, 0); return [0x4D, 0x54, 0x72, 0x6B, (b.length >>> 24) & 255, (b.length >> 16) & 255, (b.length >> 8) & 255, b.length & 255, ...b]; }
+  const note = (dt, ch, n, on) => [...vlq(dt), (on ? 0x90 : 0x80) | ch, n, on ? 90 : 0];
+  const tempo = [...vlq(0), 0xFF, 0x51, 3, 0x07, 0xA1, 0x20]; // 500000 us/beat
+  const mel = [72, 74, 76, 77, 79, 77, 76, 74], ev = [];
+  mel.forEach((n, i) => { ev.push(note(i === 0 ? 0 : 0, 0, n, true), note(240, 0, n, false)); }); // quarter notes at 480 ppq = 240 -> eighths
+  const bass = [], drums = []; for (let i = 0; i < 8; i++) { bass.push(note(i ? 0 : 0, 1, 36, true), note(240, 1, 36, false)); drums.push(note(0, 9, 38, true), note(240, 9, 38, false)); }
+  const file = new Uint8Array([0x4D, 0x54, 0x68, 0x64, 0, 0, 0, 6, 0, 1, 0, 4, 0x01, 0xE0, ...trk([tempo]), ...trk(ev), ...trk(bass), ...trk(drums)]);
+  const notes = C.parseMidi(file);
+  assert.strictEqual(notes.length, 8 + 8 + 8, 'all notes parsed');
+  const line = C.midiMelody(notes), m = C.melodyFromNotes(line);
+  assert.strictEqual(line.length, 8, 'melody line picked (not bass or drums)');
+  assert.deepStrictEqual(line.map(n => n.midi), mel, 'melody pitches kept in order');
+  assert.ok(Math.abs(line[1].t - 0.25) < 0.01, 'timing follows tempo: ' + line[1].t);
+  assert.ok(m.every(x => x >= C.XY_LOW && x <= C.XY_HIGH), 'folded into xylophone range');
+  assert.throws(() => C.parseMidi(new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14])), 'rejects non-midi');
+}
 console.log('2dcr8 core ok');

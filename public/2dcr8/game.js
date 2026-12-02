@@ -61,8 +61,18 @@
   setSongLabel(); 
   $('demoTune').onclick = function () { melody = C.demoMelody(); durs = C.demoDurs(); mtimes = null; melodyName = 'Ode to Joy (demo tune)'; songBuf = null; setSongLabel(); status('Demo tune loaded.'); if (world) restart(); };
   function status(t) { $('status').textContent = t || ''; }
+  function loadMidi(file) {
+    status('Reading "' + file.name + '"…');
+    file.arrayBuffer().then(function (ab) {
+      var line = C.midiMelody(C.parseMidi(new Uint8Array(ab))), m = C.melodyFromNotes(line);
+      if (m.length < 4) { status('That MIDI has no clear melody line. Try another.'); return; }
+      melody = m; durs = C.melodyDurs(line); mtimes = line.map(function (x) { return x.t; }); melodyName = file.name.replace(/\.[^.]+$/, ''); songBuf = null; rFrom = 0; rTo = 100; $('rFrom').value = 0; $('rTo').value = 100; setSongLabel(); status('MIDI loaded. Every bounce plays the next note of the tune.'); if (world) restart();
+    }).catch(function () { status('Could not read that MIDI file.'); });
+  }
   function loadSong(file) {
-    if (!file) return; initAudio(); status('Listening to "' + file.name + '"…');
+    if (!file) return; initAudio();
+    if (/\.midi?$/i.test(file.name) || /midi/i.test(file.type || '')) { loadMidi(file); return; }
+    status('Listening to "' + file.name + '"…');
     file.arrayBuffer().then(function (ab) {
       var c = ctx || new (window.OfflineAudioContext || window.webkitOfflineAudioContext)(1, 44100, 44100);
       return new Promise(function (res, rej) { var p = c.decodeAudioData(ab, res, rej); if (p && p.then) p.then(res, rej); });
