@@ -252,7 +252,7 @@
 
   // ---------- recording ----------
   function pickMime() { var c = ['video/mp4;codecs=avc1.42E01E,mp4a.40.2', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm']; for (var i = 0; i < c.length; i++) { try { if (window.MediaRecorder && MediaRecorder.isTypeSupported(c[i])) return c[i]; } catch (e) {} } return ''; }
-  var savedBlob = null, savedExt = 'webm';
+  var savedBlob = null, savedExt = 'webm', recT0 = 0, recTick = 0;
   $('rec').onclick = function () {
     if (recording) { stopRec(); return; }
     initAudio();
@@ -263,8 +263,8 @@
     try { recording = new MediaRecorder(stream, mime ? { mimeType: mime, videoBitsPerSecond: 8000000 } : {}); } catch (e) { status('Recording is not available here.'); recording = null; return; }
     savedExt = /mp4/.test(recording.mimeType) ? 'mp4' : 'webm';
     recording.ondataavailable = function (e) { if (e.data && e.data.size) chunks.push(e.data); };
-    recording.onstop = function () { savedBlob = new Blob(chunks, { type: recording.mimeType || 'video/webm' }); recording = null; $('rec').textContent = '● Record video'; $('saveRow').hidden = false; status('Video ready (' + (savedBlob.size / 1e6).toFixed(1) + ' MB, .' + savedExt + '). Press Save video.'); };
-    recording.start(250); $('rec').textContent = '■ Stop recording'; status('Recording… it stops by itself a moment after the sim finishes.');
+    recording.onstop = function () { savedBlob = new Blob(chunks, { type: recording.mimeType || 'video/webm' }); var secs = (Date.now() - recT0) / 1000; clearInterval(recTick); recording = null; $('rec').textContent = '● Record video'; $('saveRow').hidden = false; status('Video ready (' + fmtT(secs) + ', ' + (savedBlob.size / 1e6).toFixed(1) + ' MB, .' + savedExt + '). Press Save video.'); };
+    recording.start(250); recT0 = Date.now(); clearInterval(recTick); recTick = setInterval(function () { if (recording) $('rec').textContent = '■ Stop recording · ' + fmtT((Date.now() - recT0) / 1000); }, 500); $('rec').textContent = '■ Stop recording · 0:00'; status('Recording… it stops by itself a moment after the sim finishes.');
     recAuto = setTimeout(stopRec, 330000);
   };
   $('fmtTag').textContent = (function () { var m = pickMime(); return m ? (/mp4/.test(m) ? 'saves as MP4' : 'saves as WEBM') : ''; })();
@@ -448,7 +448,7 @@
     drawCaption(w);
     var txt = T.counter(w), sz = L.cntSize * (1 + 0.12 * popT); g.font = '800 ' + sz + 'px "Trebuchet MS",sans-serif'; var mw = g.measureText(txt).width, lim = cfg.fmt === 'h' ? W * 0.3 : W * 0.94; if (mw > lim) { sz = sz * lim / mw; g.font = '800 ' + sz + 'px "Trebuchet MS",sans-serif'; } g.textAlign = L.cntAlign; g.textBaseline = 'middle'; g.fillStyle = '#000'; g.fillText(txt, L.cntX + 3, L.cntY + 3); g.fillStyle = '#fff'; g.fillText(txt, L.cntX, L.cntY);
     var prog = w.progress != null ? w.progress : w.nseg ? w.redCount / w.nseg : Math.min(1, w.balls.length / w.cap), bw = Math.min(W * 0.7, 520), bx = cfg.fmt === 'h' ? L.cntX - bw : (W - bw) / 2;
-    g.fillStyle = 'rgba(255,255,255,.12)'; g.fillRect(bx, L.barY, bw, 10); g.fillStyle = w.nseg ? P.ring : P.ball; g.fillRect(bx, L.barY, bw * prog, 10);
+    if (w.type !== 'badapple') { g.fillStyle = 'rgba(255,255,255,.12)'; g.fillRect(bx, L.barY, bw, 10); g.fillStyle = w.nseg ? P.ring : P.ball; g.fillRect(bx, L.barY, bw * prog, 10); }
     if (w.over && !(w.open && w.time - doneAt > 2.5)) { g.globalAlpha = Math.min(1, 0.4 + flash); var msg = { redzone: '100% RED!', multiply: 'MAX BALLS!', rainbow: 'RAINBOW!', doubleup: 'x' + w.balls.length + '!', fillcircle: 'FULLY LIT!', carillon: 'ENCORE!', spinner: 'SPUN OUT!', squeeze: 'PACKED!', badapple: 'BAD APPLE!' }[w.type]; g.font = '900 ' + Math.round(W * (cfg.fmt === 'h' ? 0.07 : 0.14)) + 'px "Trebuchet MS",sans-serif'; g.textAlign = 'center'; g.fillStyle = '#000'; g.fillText(msg, L.cx + 4, L.cy + 4); g.fillStyle = '#ffe24d'; g.fillText(msg, L.cx, L.cy); g.globalAlpha = 1; }
   }
   function loop(ts) { var dt = Math.min(0.05, (ts - last) / 1000 || 0.016); last = ts; frame(dt); requestAnimationFrame(loop); }
